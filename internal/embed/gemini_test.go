@@ -23,8 +23,8 @@ import (
 // that reads the environment uses t.Setenv with a fake value.
 //
 // The tests drive the client through the same seams Embed uses —
-// embedWithRetry, validEmbedding, truncateLocal, the count check — with
-// literal texts, and check the request shape and the response handling.
+// embedWithRetry, validEmbedding, the count check — with literal texts,
+// and check the request shape and the response handling.
 
 const fakeAPIKey = "fake-key-not-a-credential"
 
@@ -104,15 +104,12 @@ func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
 	return vectors
 }
 
-// TestEmbedTruncatesTo768 checks that a 3.072-position vector is truncated
-// locally to the first 768 positions in order and re-normalized (A2): the
-// result must equal vector.Truncate(full, 768) and be unit-length, so the
-// test fails if the re-normalization step is removed. The fake server was
-// asked for exactly 3.072 dimensions in every request entry.
-func TestEmbedTruncatesTo768(t *testing.T) {
-	const requests = 3
-	full := validVector(3072)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// new3072RequestServer serves a fake server that checks every request
+// entry asks for outputDimensionality 3,072 and answers each request with
+// `requests` embeddings equal to full.
+func new3072RequestServer(t *testing.T, requests int, full []float32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decoding request body: %v", err)
@@ -130,32 +127,57 @@ func TestEmbedTruncatesTo768(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(batchResponse(full, requests))
 	}))
+}
+
+// TestEmbedReturnsFull3072Vectors checks that Embed returns the 3,072-
+// position vector the API sent, unchanged: no local cut to 768 happens
+// inside the client. The fake server was asked for exactly 3,072
+// dimensions in every request entry.
+func TestEmbedReturnsFull3072Vectors(t *testing.T) {
+	const requests = 3
+	full := validVector(3072)
+	srv := new3072RequestServer(t, requests, full)
 	defer srv.Close()
 
 	e := newGeminiTestEmbedder(t, srv)
-	texts := testTexts(requests)
-	vectors := embedAndApply(t, e, texts)
+	vectors := embedAndApply(t, e, testTexts(requests))
 	if len(vectors) != requests {
 		t.Fatalf("got %d vectors, want %d", len(vectors), requests)
 	}
-	want := vector.Truncate(full, 768)
 	for i, got := range vectors {
-		if len(got) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(got))
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want 3072 (the full vector comes back unchanged)", i, len(got))
 		}
-		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
-				t.Fatalf("vector %d: position %d = %g, want %g (truncated + re-normalized, in order)", i, j, got[j], want[j])
+		for j := range got {
+			if got[j] != full[j] {
+				t.Fatalf("vector %d: position %d = %g, want %g (unchanged, in order)", i, j, got[j], full[j])
 			}
 		}
-		if n := vector.Normalize(got); n != nil {
-			var sum float64
-			for _, x := range n {
-				sum += float64(x) * float64(x)
-			}
-			if d := math.Abs(sum - 1); d > 1e-6 {
-				t.Fatalf("vector %d: not re-normalized after truncation (sum of squares = %g)", i, sum)
-			}
+	}
+}
+
+// TestEmbedTruncatedVariantIsUnitLength covers criterion C4: callers
+// that need fewer dimensions truncate the returned vector with
+// vector.Truncate, and the truncated vector has norm 1 within 1e-6.
+func TestEmbedTruncatedVariantIsUnitLength(t *testing.T) {
+	const requests = 3
+	full := validVector(3072)
+	srv := new3072RequestServer(t, requests, full)
+	defer srv.Close()
+
+	e := newGeminiTestEmbedder(t, srv)
+	vectors := embedAndApply(t, e, testTexts(requests))
+	for i, got := range vectors {
+		trunc := vector.Truncate(got, 768)
+		if len(trunc) != 768 {
+			t.Fatalf("vector %d: truncated len = %d, want 768", i, len(trunc))
+		}
+		var sum float64
+		for _, x := range trunc {
+			sum += float64(x) * float64(x)
+		}
+		if d := math.Abs(sum - 1); d > 1e-6 {
+			t.Fatalf("vector %d: truncated vector has norm 1 within 1e-6 (sum of squares = %g)", i, sum)
 		}
 	}
 }
@@ -258,8 +280,8 @@ func TestEmbedRetriesAfter429(t *testing.T) {
 		t.Fatalf("got %d vectors, want 3", len(vectors))
 	}
 	for i, v := range vectors {
-		if len(v) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(v))
+		if len(v) != 3072 {
+			t.Fatalf("vector %d: len = %d, want 3072", i, len(v))
 		}
 	}
 }
@@ -444,11 +466,13 @@ func TestEmbedSendsAtMost100TextsPerRequest(t *testing.T) {
 		t.Fatalf("got %d vectors, want 132", len(vectors))
 	}
 	// full is identical for every position, so order is checked through
-	// the truncated value: every vector must equal truncation of full.
-	want := vector.Truncate(full, 768)
+	// the full value: every vector must come back unchanged.
 	for i, got := range vectors {
-		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want 3072", i, len(got))
+		}
+		for j := range got {
+			if got[j] != full[j] {
 				t.Fatalf("vector %d differs at position %d: order broken", i, j)
 			}
 		}
