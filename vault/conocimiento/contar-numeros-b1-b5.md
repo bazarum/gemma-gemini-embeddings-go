@@ -3,6 +3,10 @@ name: contar-numeros-b1-b5
 description: "Read before fixing any number in criteria B1-B5: real counts of testdata/ (corpus, queries, styles, answer_ids, sources), worked out with observable commands on the frozen files."
 metadata:
   tipo: evidencia
+  marcas:
+    - {id: e7b9da814c14, tipo: mencion, loop: 0, fecha: 2026-12-26T12:42:27.759047Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "01"}
+  ultima_marca: 2026-12-26T12:42:27.759047Z
+  ultimo_uso_loop: 0
 ---
 
 # Números de B1 y B5 contados sobre el material real
