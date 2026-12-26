@@ -261,3 +261,43 @@ func TestGoTitlesAreFunctionNames(t *testing.T) {
 		}
 	}
 }
+
+// TestCorpusTextsDoNotOverlap checks that no two texts share a piece of the
+// same source file. If they did, a question could have two right answers.
+func TestCorpusTextsDoNotOverlap(t *testing.T) {
+	f, err := os.Open("../../testdata/corpus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	type span struct {
+		id         string
+		start, end int
+	}
+	spans := map[string][]span{}
+	dec := json.NewDecoder(f)
+	for dec.More() {
+		var e struct{ ID, Group, Text, File string }
+		if err := dec.Decode(&e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Group == "go" && !strings.HasSuffix(e.Text, "\n}") {
+			t.Errorf("%s: text goes on after the end of the function", e.ID)
+		}
+		src, err := os.ReadFile("../../testdata/" + e.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := strings.Index(string(src), e.Text)
+		if start < 0 {
+			t.Fatalf("%s: text not found in %s", e.ID, e.File)
+		}
+		now := span{e.ID, start, start + len(e.Text)}
+		for _, other := range spans[e.File] {
+			if now.start < other.end && other.start < now.end {
+				t.Errorf("%s and %s overlap in %s", other.id, now.id, e.File)
+			}
+		}
+		spans[e.File] = append(spans[e.File], now)
+	}
+}
