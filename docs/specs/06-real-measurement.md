@@ -11,7 +11,7 @@ The author runs this once the criteria in [05](05-benchmark.md) are met. Build a
 
 ## 1. Models
 
-EmbeddingGemma 2 needs a recent Ollama: version 0.40.3 refuses to download it.
+EmbeddingGemma 2 needs Ollama 0.40.4 or later.
 
 ```bash
 ollama --version
@@ -19,7 +19,7 @@ ollama pull embeddinggemma-2:270m-q8_0-text
 ollama show embeddinggemma-2:270m-q8_0-text
 ```
 
-The download is 304 MB. Check that `show` says 768 dimensions and q8.
+The download is 304 MB. Check that `show` says `Q8_0`. Its "embedding length" is 512, an internal size: the vectors that `/api/embed` returns have 768 dimensions.
 
 Gemini Embedding 2 has nothing to download. It needs `GEMINI_API_KEY`, from a project with billing when the texts are private: Google may use free-tier data to improve its products.
 
