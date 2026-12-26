@@ -249,6 +249,82 @@ func TestBenchDedupDocCountsOnceB3(t *testing.T) {
 	}
 }
 
+// TestBenchReportHoldsNoTextsTitlesOrQuestionsB4 checks criterion B4 of
+// spec 04 ("Privacy"): the report holds identifiers and figures only,
+// never texts, titles or questions. With a -data collection whose sample
+// text, title and question carry SECRET markers, bench writes results
+// under -out and the test looks for the sample text, title and question
+// in every written artifact and finds none of them; what remains in the
+// report is identifiers and figures (document and query counts, hits,
+// MRR, model name and the -data group).
+func TestBenchReportHoldsNoTextsTitlesOrQuestionsB4(t *testing.T) {
+	dir := newModuleWithMain(t)
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	corpus := `{"id": "l1", "title": "SECRET TITLE secretomelette", "text": "SECRET TEXT secretomelette recipe with saffron and paprika", "doc": "alpha"}
+{"id": "d9", "title": "Pasta guide", "text": "unrelated text about cooking pasta"}
+`
+	queries := `{"id": "q1", "question": "SECRET QUESTION secretomelette preparation", "answer_id": "alpha", "group": "mine", "kind": "query"}
+`
+	if err := os.WriteFile(filepath.Join(dataDir, "corpus.jsonl"), []byte(corpus), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "queries.jsonl"), []byte(queries), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dataDir, "results")
+	runOut, exit := runDemo(t, dir, "bench", "-data", dataDir, "-out", out)
+	if exit != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", exit, runOut)
+	}
+
+	// The sample text, title and question must not appear in any output:
+	// not in the program's stdout/stderr, not in results.json, not in
+	// summary.md and not in the vector cache (B4).
+	for _, secret := range []string{"SECRET TEXT", "SECRET TITLE", "SECRET QUESTION"} {
+		if strings.Contains(runOut, secret) {
+			t.Errorf("bench output contains %q: the report must hold identifiers and figures only (B4)\n%s", secret, runOut)
+		}
+	}
+	filepath.WalkDir(out, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, secret := range []string{"SECRET TEXT", "SECRET TITLE", "SECRET QUESTION"} {
+			if strings.Contains(string(content), secret) {
+				t.Errorf("%s contains %q: text, titles and questions never reach the report (B4)", path, secret)
+			}
+		}
+		return nil
+	})
+
+	// What remains are identifiers and figures: counts, hits, MRR sum,
+	// model name and the -data group.
+	data, err := os.ReadFile(filepath.Join(out, "results.json"))
+	if err != nil {
+		t.Fatalf("reading results.json: %v", err)
+	}
+	var res benchResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatalf("decoding results.json: %v", err)
+	}
+	if res.Model != "fake" || res.Docs != 2 || res.Queries != 1 {
+		t.Errorf("results.json = %+v, want model fake, docs 2 and queries 1 (figures only)", res)
+	}
+	if _, ok := res.PerGroup["mine"]; !ok {
+		t.Errorf("per_group = %v: the -data group is reported", res.PerGroup)
+	}
+}
+
 // TestUnknownSubcommand checks that an unknown subcommand exits non-zero.
 func TestUnknownSubcommand(t *testing.T) {
 	dir := newModuleWithMain(t)
