@@ -23,7 +23,7 @@ import (
 // that reads the environment uses t.Setenv with a fake value.
 //
 // The tests drive the client through the same seams Embed uses —
-// embedWithRetry, validEmbedding, truncateLocal, the count check — with
+// embedWithRetry, validEmbedding, the count check — with
 // literal texts, and check the request shape and the response handling.
 
 const fakeAPIKey = "fake-key-not-a-credential"
@@ -63,15 +63,12 @@ func contentsFrom(texts []Text) []*genai.Content {
 }
 
 // validVector returns a vector of n positions with no zero and no NaN,
-// and a distinguishable value at index 768, so tests can tell truncation
-// from reordering.
+// with a unique value per position, so tests can tell a reordering from
+// the API output kept in order.
 func validVector(n int) []float32 {
 	v := make([]float32, n)
 	for i := range v {
-		v[i] = float32(i%100) + 0.5
-	}
-	if n > 768 {
-		v[768] = 42
+		v[i] = float32(i%100) + 0.5 + float32(i)*float32(1e-6)
 	}
 	return v
 }
@@ -94,7 +91,7 @@ func fmtFloats(v []float32) string {
 
 // embedAndApply calls Embed (the public contract) and fails the test on
 // an unexpected error, so the end-to-end path — one prefixed Content per
-// text, retry, validation with the ID, local truncation — is exercised.
+// text, retry, validation with the ID — is exercised.
 func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
 	t.Helper()
 	vectors, err := e.Embed(context.Background(), texts)
@@ -104,12 +101,12 @@ func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
 	return vectors
 }
 
-// TestEmbedTruncatesTo768 checks that a 3.072-position vector is truncated
-// locally to the first 768 positions in order and re-normalized (A2): the
-// result must equal vector.Truncate(full, 768) and be unit-length, so the
-// test fails if the re-normalization step is removed. The fake server was
-// asked for exactly 3.072 dimensions in every request entry.
-func TestEmbedTruncatesTo768(t *testing.T) {
+// TestEmbedReturnsFull3072 checks C4: Embed returns the full 3,072
+// dimensions the API gives, with no local cut, and the fake server was
+// asked for exactly 3,072 dimensions in every request entry. vector.Truncate
+// stays the only place truncation happens: truncating one of the returned
+// vectors gives 768 values of unit norm.
+func TestEmbedReturnsFull3072(t *testing.T) {
 	const requests = 3
 	full := validVector(3072)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,24 +135,31 @@ func TestEmbedTruncatesTo768(t *testing.T) {
 	if len(vectors) != requests {
 		t.Fatalf("got %d vectors, want %d", len(vectors), requests)
 	}
-	want := vector.Truncate(full, 768)
 	for i, got := range vectors {
-		if len(got) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(got))
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want 3072 (no local cut)", i, len(got))
 		}
+		for j := range got {
+			if got[j] != full[j] {
+				t.Fatalf("vector %d: position %d = %g, want %g (full vector, in order)", i, j, got[j], full[j])
+			}
+		}
+		cut := vector.Truncate(got, 768)
+		if len(cut) != 768 {
+			t.Fatalf("vector %d truncated: len = %d, want 768", i, len(cut))
+		}
+		want := vector.Truncate(full, 768)
 		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
-				t.Fatalf("vector %d: position %d = %g, want %g (truncated + re-normalized, in order)", i, j, got[j], want[j])
+			if cut[j] != want[j] {
+				t.Fatalf("vector %d: truncated position %d = %g, want the first 768 re-normalized", i, j, cut[j])
 			}
 		}
-		if n := vector.Normalize(got); n != nil {
-			var sum float64
-			for _, x := range n {
-				sum += float64(x) * float64(x)
-			}
-			if d := math.Abs(sum - 1); d > 1e-6 {
-				t.Fatalf("vector %d: not re-normalized after truncation (sum of squares = %g)", i, sum)
-			}
+		var sum float64
+		for _, x := range cut {
+			sum += float64(x) * float64(x)
+		}
+		if d := math.Abs(sum - 1); d > 1e-6 {
+			t.Fatalf("vector %d: truncated vector not unit-length (sum of squares = %g)", i, sum)
 		}
 	}
 }
@@ -258,8 +262,8 @@ func TestEmbedRetriesAfter429(t *testing.T) {
 		t.Fatalf("got %d vectors, want 3", len(vectors))
 	}
 	for i, v := range vectors {
-		if len(v) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(v))
+		if len(v) != 3072 {
+			t.Fatalf("vector %d: len = %d, want 3072", i, len(v))
 		}
 	}
 }
@@ -443,12 +447,11 @@ func TestEmbedSendsAtMost100TextsPerRequest(t *testing.T) {
 	if len(vectors) != 132 {
 		t.Fatalf("got %d vectors, want 132", len(vectors))
 	}
-	// full is identical for every position, so order is checked through
-	// the truncated value: every vector must equal truncation of full.
-	want := vector.Truncate(full, 768)
+	// full has a unique value per position, so order is checked directly:
+	// every vector must equal full, the API output kept in order.
 	for i, got := range vectors {
-		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
+		for j := range full {
+			if got[j] != full[j] {
 				t.Fatalf("vector %d differs at position %d: order broken", i, j)
 			}
 		}

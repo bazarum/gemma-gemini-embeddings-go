@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"google.golang.org/genai"
-
-	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // Gemini client configuration, per the "Gemini Embedding 2" section of
@@ -23,10 +21,9 @@ const (
 	// Its value is never written in the repo, the output or the errors.
 	geminiEnvKey = "GEMINI_API_KEY"
 	// geminiRequestedDims is the dimensionality requested from the API.
-	// The full vector is asked for once and truncated locally.
+	// Embed returns the full vector; callers that need fewer dimensions
+	// truncate it with vector.Truncate.
 	geminiRequestedDims = 3072
-	// geminiOutDims is the dimensionality returned by Embed.
-	geminiOutDims = 768
 	// geminiBatchLimit is the maximum number of texts per request: the
 	// API rejects more (spec 05, "Requests").
 	geminiBatchLimit = 100
@@ -113,8 +110,8 @@ func NewGeminiEmbedderFromClient(client *genai.Client) *GeminiEmbedder {
 // Name returns the model identifier.
 func (e *GeminiEmbedder) Name() string { return geminiModel }
 
-// Embed returns one vector of geminiOutDims dimensions per text, in the
-// same order. The texts travel in batches of at most geminiBatchLimit, each
+// Embed returns one vector per text, with the full dimensionality the API
+// gives (geminiRequestedDims), in the same order. The texts travel in batches of at most geminiBatchLimit, each
 // batch in its own request; the vectors of a batch keep the order of its
 // texts. Each text is sent as the single Part of its own Content, with the
 // prefix from the "Prefixes" section: the task goes in the prefix, never as
@@ -163,7 +160,7 @@ func (e *GeminiEmbedder) embedBatch(ctx context.Context, batch int, texts []Text
 		if err != nil {
 			return nil, batchErr(batch, texts, fmt.Errorf("gemini vector %d (%s): %w", i, texts[i].ID, err))
 		}
-		vectors[i] = truncateLocal(v)
+		vectors[i] = v
 	}
 	return vectors, nil
 }
@@ -235,13 +232,6 @@ func validEmbedding(v []float32) ([]float32, error) {
 // exactly one place.
 func textWithPrefix(t Text) string {
 	return TextString(t)
-}
-
-// truncateLocal returns the first geminiOutDims dimensions of v, re-
-// normalized to unit length in the same call (A2), by reusing
-// vector.Truncate. The truncation stays local: internal/vector is pure.
-func truncateLocal(v []float32) []float32 {
-	return vector.Truncate(v, geminiOutDims)
 }
 
 // isRetryableGeminiErr reports whether err came from a 429 or 5xx response.

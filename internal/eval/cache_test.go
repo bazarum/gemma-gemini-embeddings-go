@@ -154,6 +154,56 @@ func TestCacheNoRefetchWithFullCache(t *testing.T) {
 	}
 }
 
+// TestCacheKeyCoversFullText is criterion C3: the cache key covers the
+// exact prefixed text, not only the id. Changing one character of a text
+// asks for its vector again (one Embed call for one missing text); changing
+// nothing asks for none.
+func TestCacheKeyCoversFullText(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, ".cache")
+
+	texts := []embed.Text{
+		{ID: "a", Body: "alpha", Kind: embed.Document},
+		{ID: "b", Body: "beta", Kind: embed.Document},
+	}
+	fake := &countingEmbedder{}
+
+	if _, err := CachedEmbed(context.Background(), fake, texts, cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	baseCalls := fake.calls
+
+	// Same ID, one character changed in the body: a miss, asked exactly
+	// once (only the changed text is missing).
+	changed := []embed.Text{
+		{ID: "a", Body: "alphx", Kind: embed.Document},
+		{ID: "b", Body: "beta", Kind: embed.Document},
+	}
+	if _, err := CachedEmbed(context.Background(), fake, changed, cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if fake.calls != baseCalls+1 {
+		t.Errorf("changed text: embedder calls went from %d to %d, want exactly one more", baseCalls, fake.calls)
+	}
+
+	// No change at all: no vector is asked again.
+	if _, err := CachedEmbed(context.Background(), fake, texts, cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if fake.calls != baseCalls+1 {
+		t.Errorf("unchanged texts: embedder calls went to %d, want %d", fake.calls, baseCalls+1)
+	}
+
+	// Same body under the other Kind (the prefix changes): also a miss.
+	asQuery := []embed.Text{{ID: "a", Body: "alphx", Kind: embed.Query}}
+	if _, err := CachedEmbed(context.Background(), fake, asQuery, cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if fake.calls != baseCalls+2 {
+		t.Errorf("changed kind: embedder calls went to %d, want %d", fake.calls, baseCalls+2)
+	}
+}
+
 func TestReportWriter(t *testing.T) {
 	dir := t.TempDir()
 

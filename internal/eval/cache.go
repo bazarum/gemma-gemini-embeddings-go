@@ -28,12 +28,25 @@ func kindName(k embed.Kind) string {
 	return fmt.Sprintf("kind%d", int(k))
 }
 
+// cacheKey returns the SHA-256 of the cache key: the model and the exact
+// prefixed text sent (spec 05, "Cache"). The kind and the dimension live
+// in the file name, and the hash input keeps a separator so changing one
+// part cannot collide with a change in another. The hash covers the full
+// digest so a changed text never matches an old file.
+func cacheKey(modelName string, t embed.Text) [sha256.Size]byte {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s", modelName, embed.TextString(t))
+	return sha256.Sum256(h.Sum(nil))
+}
+
 // cachePath is the file holding the vector of one text, under cacheDir (a
-// ".cache" directory), keyed by model name, kind, dimension and id.
+// ".cache" directory), under the model and kind directories, named by the
+// dimension and the SHA-256 over model, dimensions and the exact prefixed
+// text.
 func cachePath(cacheDir string, modelName string, t embed.Text, dim int) string {
-	sum := sha256.Sum256([]byte(t.ID))
+	sum := cacheKey(modelName, t)
 	return filepath.Join(cacheDir, modelName, kindName(t.Kind),
-		fmt.Sprintf("%d-%x.vec", dim, sum[:8]))
+		fmt.Sprintf("%d-%x.vec", dim, sum))
 }
 
 // encodeVec writes vectors in float32 little-endian, one value per 4 bytes.
@@ -68,16 +81,19 @@ func decodeVec(data []byte) []float32 {
 // CachedEmbed returns one vector per text, asking the embedder only for the
 // texts whose vector is not already in the cache. Vectors are stored as
 // float32 files under cacheDir (a ".cache" directory), one file per text,
-// keyed by model name, kind, dimension and id. When the cache is complete no
-// vector is asked to the embedder again (acceptance criterion A8).
+// keyed by model and exact prefixed text; the dimension asked goes in the
+// file name through the SHA-256 key. When the cache is complete no vector is
+// asked to the embedder again (acceptance criterion A8).
 func CachedEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cacheDir string) ([][]float32, error) {
 	out := make([][]float32, len(texts))
 	missing := make([]int, 0, len(texts))
 
+	// The dimension requested is unknown until the vector exists (it is
+	// the embedder's full output), so a hit is any file of this model/kind
+	// whose key hashes to the exact prefixed text.
+	readBytes := map[[sha256.Size]byte][]byte{}
 	for i, t := range texts {
-		// The dimension is unknown until the vector exists, so a hit is
-		// any file of this model/kind/id with any dimension.
-		vec, err := readCache(cacheDir, e.Name(), t)
+		vec, err := readCacheForKey(cacheDir, e.Name(), t, &readBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -115,31 +131,44 @@ func CachedEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cach
 	return out, nil
 }
 
-// readCache returns the cached vector of t, or nil when there is no entry.
-func readCache(cacheDir string, modelName string, t embed.Text) ([]float32, error) {
-	sum := sha256.Sum256([]byte(t.ID))
-	idHex := fmt.Sprintf("%x", sum)
+// readCacheForKey returns the cached vector of t, or nil when there is no
+// entry whose file hash matches cacheKey. A corrupt file or one with the
+// wrong size counts as missing (spec 05, "Cache"): its vector is not
+// returned and it will be re-asked. Files are read at most once per text
+// through the read-bytes cache.
+func readCacheForKey(cacheDir string, modelName string, t embed.Text, readBytes *map[[sha256.Size]byte][]byte) ([]float32, error) {
+	sum := cacheKey(modelName, t)
+	if v, ok := (*readBytes)[sum]; ok {
+		return decodeVec(v), nil
+	}
 	dir := filepath.Join(cacheDir, modelName, kindName(t.Kind))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
+			(*readBytes)[sum] = nil
 			return nil, nil
 		}
 		return nil, err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		// Names are "<dim>-<hash8>.vec": match on the full id hash so that
-		// a hit works for any dimension of the same model/kind/id.
-		if !strings.HasSuffix(name, ".vec") || !strings.Contains(name, idHex[:8]) {
+		// Names are "<dim>-<keyhash>.vec": match on the key hash so that
+		// a hit works for any dimension of the same model and exact text.
+		if !strings.HasSuffix(name, ".vec") || !strings.Contains(name, fmt.Sprintf("%x", sum)) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
-		return decodeVec(data), nil
+		(*readBytes)[sum] = data
+		vec := decodeVec(data)
+		if len(vec) == 0 {
+			return nil, nil
+		}
+		return vec, nil
 	}
+	(*readBytes)[sum] = nil
 	return nil, nil
 }
 
