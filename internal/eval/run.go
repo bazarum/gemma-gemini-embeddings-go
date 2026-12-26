@@ -24,6 +24,7 @@ type RunInfo struct {
 	GoVersion     string `json:"go_version"`
 	OS            string `json:"os"`
 	Arch          string `json:"arch"`
+	Processor     string `json:"processor,omitempty"`
 	OllamaVersion string `json:"ollama_version,omitempty"`
 	ModelDigest   string `json:"model_digest,omitempty"`
 	GeminiModel   string `json:"gemini_model,omitempty"`
@@ -55,12 +56,13 @@ func (l *LatencyInfo) MarshalJSON() ([]byte, error) {
 }
 
 // ReportDoc is the report document of a whole benchmark run: the searches
-// in order, their comparisons and the crossover verdict. The run metadata
-// travels with it through current.
+// in order, their comparisons, the crossover verdict and the per question
+// ranks. The run metadata travels with it through current.
 type ReportDoc struct {
 	Searches    []Summary
 	Comparisons []Comparison
 	Crossover   CrossoverResult
+	Questions   []QuestionRank
 }
 
 // current holds the run context for the report WriteReport serializes. It
