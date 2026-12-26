@@ -2,84 +2,62 @@
 
 Search by meaning in Go with two embedding models: EmbeddingGemma 2 on your laptop, or Gemini Embedding 2 in the cloud.
 
-> **Status: measured.** `search` and `bench` work with both models. The results are [below](#the-figures).
+> **In short:** with 60 questions about 72 texts, the local model puts the right answer in the top 5 for 54, and the cloud model for 58. By the rule fixed before measuring, that is a tie. A keyword search gets 37.
 
-## Try it
+**Contents:** [The idea](#the-idea) · [Get your first result](#get-your-first-result) · [How it works](#how-it-works) · [Results](#results) · [What we measure](#what-we-measure) · [Limits](#limits) · [Run the benchmark](#run-the-benchmark) · [How it was built](#how-it-was-built)
 
-You need Go. The fake model needs nothing else: it checks that the program runs, but its results mean nothing.
+## The idea
+
+A keyword search finds texts that share words with your question. An embedding model turns each text into a list of numbers, a vector, so that texts with a similar meaning end up close together. You can then find a text even when it uses other words, or another language.
+
+This small terminal example searches one collection with either model, and measures both with the same questions.
+
+| | EmbeddingGemma 2 | Gemini Embedding 2 |
+|---|---|---|
+| Runs on | Your computer, with [Ollama](https://ollama.com/library/embeddinggemma-2) | Google's servers, with the [Gemini API](https://ai.google.dev/gemini-api/docs/embeddings) |
+| Your texts | Stay on your computer | Are sent to Google |
+| You need | A 304 MB download | An API key |
+| Cost | No cost per call | $0.20 per million input tokens (2026-12-26) |
+| Vector size | 768 numbers | 3,072 numbers |
+
+## Get your first result
+
+You need [Go](https://go.dev/dl/) 1.26.5 or later and [Ollama](https://ollama.com/download) 0.40.4 or later, running. Download the code and the model once, and search:
 
 ```bash
-go run . search -model fake "how do I stop an agent from merging on its own?"
-go test ./...
-```
-
-To search with EmbeddingGemma 2, install a version of Ollama that supports it and pull the model (304 MB):
-
-```bash
+git clone https://github.com/bazarum/gemma-gemini-embeddings-go
+cd gemma-gemini-embeddings-go
 ollama pull embeddinggemma-2:270m-q8_0-text
 go run . search -model gemma "how do I stop an agent from merging on its own?"
 ```
 
-For Gemini Embedding 2, set `GEMINI_API_KEY` and use `-model gemini`. The texts of the collection are sent to the Gemini API.
+It shows the three closest texts, with their similarity to the question. Use `-k 5` to see five.
 
-## The idea
-
-Both models turn text into vectors, so you can find a text by what it means and not only by the words it uses. One runs locally through [Ollama](https://ollama.com/library/embeddinggemma-2). The other is a managed service, the [Gemini API](https://ai.google.dev/gemini-api/docs/embeddings).
-
-This small terminal example searches one collection with either model, and measures both with the same questions:
-
-- searching in Spanish and in English;
-- asking in Spanish for a text written in English;
-- finding a Go function from a description of what it does.
-
-A plain keyword search (BM25) is the baseline. A last experiment checks whether you can index with one model and search with the other.
-
-## The benchmark
-
-`bench` measures the collection with the same questions:
+To use Gemini, set the key without leaving it in a file or in the shell history. Your question and the collection are sent to Google.
 
 ```bash
-go run . bench                                        # BM25, both models and the crossover
-go run . bench -models gemma                          # BM25 and Gemma, without a key
-go run . bench -latency                               # also measures latency
-go run . bench -models fake -out /tmp/fake-results    # checks the program, measures nothing
+read -rs GEMINI_API_KEY && export GEMINI_API_KEY
+go run . search -model gemini "how do I stop an agent from merging on its own?"
 ```
 
-What it runs, per [spec 05](docs/specs/05-benchmark.md):
+Without any model, `-model fake` checks that the program runs. Its results mean nothing.
 
-- `bm25`, the keyword baseline, always.
-- `gemma-768`, `-512`, `-256`, `-128`: one request at 768 dimensions, truncated locally.
-- `gemini-3072`, `-1536`, `-768`, `-256`, `-128`: one request at 3,072 dimensions, truncated locally.
-- `index-gemma-ask-gemini` and `index-gemini-ask-gemma`: the crossover, only with both real models.
+## How it works
 
-Options:
+1. **Label.** Each text gets a short prefix that says if it is a question, a question about code, or a document.
+2. **Embed.** The model turns it into a vector.
+3. **Check.** An empty vector, or one with only zeros or invalid numbers, is an error and never a result.
+4. **Compare.** The program compares the question with every text and shows the closest ones.
 
-- `-models`: comma-separated list, `gemma,gemini` by default. `search` keeps `-model`. `fake` cannot be combined with other models and needs `-out`; the fake model measures nothing, only that the program runs, and its report says so. `results/` only holds real measurements.
-- `-data`: folder with `corpus.jsonl` and `queries.jsonl`, `testdata` by default. Another folder needs `-out`, or `bench` ends with an error.
-- `-out`: output folder, `results` by default. The vector cache is in `.cache/`, or inside `-out` for another collection, so a second run reuses the vectors and asks for none.
-- `-allow-cloud`: required to send the texts of another folder to the Gemini API. Without it, `bench` measures BM25 and Gemma and says Gemini was skipped.
-- `-latency`: measures the time of each question, one at a time, without cache. Median and p95 in milliseconds.
-- `-gemini-price`: dollars per million input tokens for the cost estimate, 0.20 by default.
+It compares every text, one by one. With 72 texts there is no need for a vector database.
 
-The report is `results.json` and `summary.md`: hits in the top 5, mean MRR@10, comparisons against BM25 and between the models, the crossover verdict and the cost. Neither contains the text of any question or document.
+**[See it step by step](https://bazarum.github.io/gemma-gemini-embeddings-go/docs/pages/how-it-works.html)**, with the details that are easy to get wrong.
 
-## Repeating the measurement
+## Results
 
-The real measurement is done by the author, following [spec 06](docs/specs/06-real-measurement.md), never by a build agent:
+Measured on 26 December 2026 on an Apple M1, with 72 texts and 60 questions.
 
-1. Check the models. `ollama --version` is 0.40.4 or later, `ollama show embeddinggemma-2:270m-q8_0-text` says `Q8_0`. Gemini needs `GEMINI_API_KEY` in the environment.
-2. `git status` is clean, `go test ./...` passes, and a `search` with each model returns sensible results. No other heavy program is running.
-3. Measure: `go run . bench -latency`.
-4. Repeat: `go run . bench -out /tmp/bench-again`. The second run uses the same cache, asks for no vectors and gives the same hits. One control request to Gemini, which checks the local truncation, always runs.
-5. Commit `results/` without editing it.
-
-With a private collection: `go run . bench -data ~/my-collection -out ~/my-collection/results -allow-cloud`, after checking the texts contain no passwords, keys or tokens.
-
-## The figures
-
-Measured on 26 December 2026 with an Apple M1, 72 documents and 60 questions. Everything is in [`results/`](results/): [`summary.md`](results/summary.md) has the tables, and `results.json` also has the versions and the model digest.
-
-| Search | Hits in the top 5 | First result | Bytes per vector |
+| Search | Right answer in the top 5 | Right answer first | Bytes per vector |
 |---|---|---|---|
 | Keywords (BM25) | 37/60 | 30/60 | none |
 | EmbeddingGemma 2, 768 | 54/60 | 43/60 | 3,072 |
@@ -88,19 +66,90 @@ Measured on 26 December 2026 with an Apple M1, 72 documents and 60 questions. Ev
 | Index with Gemma, ask with Gemini | 55/60 | 46/60 | 3,072 |
 | Index with Gemini, ask with Gemma | 51/60 | 43/60 | 3,072 |
 
-- In the top 5, the two models tie on this sample: 4 questions of difference, and up to 5 counts as a tie. Both are ahead of BM25.
-- By the rule fixed before measuring, the crossover works on this collection in both directions.
-- One question takes 27 ms with Gemma on the laptop and 318 ms with Gemini, network included (medians).
-- Embedding the 132 texts with Gemini used 29,122 tokens: $0.0058 at $0.20 per million.
+- **The two models tie in the top 5.** Gemini gets 4 more questions, and up to 5 counts as a tie. Both are ahead of keywords.
+- **Keywords are enough in one language.** They get 29 of the 30 questions asked in the language of the text, and Gemma 28. The models win when the question is in Spanish and the text or the code is in English.
+- **Shorter Gemini vectors cost little.** Going from 3,072 numbers to 768 loses no question in the top 5, and takes a quarter of the space.
+- **Mixing the models works on this collection**, in both directions. Indexing with Gemini and asking with Gemma passes with no margin: 3 fewer than Gemma alone, and 3 is the limit.
+- **Time per question:** 27 ms with Gemma on the laptop and 318 ms with Gemini, network included (medians).
+- **Cost:** the 132 texts and questions used 29,122 Gemini tokens, $0.0058.
 
-## What it is not
+**[See the results explained](https://bazarum.github.io/gemma-gemini-embeddings-go/docs/pages/results.html)**, or [every figure in tables](results/summary.md). The versions and the rank of each question are in [`results.json`](results/results.json).
 
-Example code to learn from, not a library or a benchmark. It has no server, vector database or RAG. The collection is small, so the results are a hint about these texts and not a ranking of the models.
+These are the figures of the second complete run. The first was replaced because the program then changed how it sends long texts to Ollama. Every rank was the same in both.
+
+## What we measure
+
+The collection has 72 texts: 24 in Spanish, 24 in English and 24 Go functions. They are copied word for word from [articles and code that the author had already published](https://github.com/bazarum/gemma-gemini-embeddings-go/tree/main/testdata/sources).
+
+| Questions | Number | What they test |
+|---|---|---|
+| Spanish to Spanish | 15 | Searching in Spanish |
+| English to English | 15 | Searching in English |
+| Spanish to English | 15 | Asking in Spanish for a text written in English |
+| Code | 15 | Finding a Go function from what it does |
+
+- **Baseline:** a plain keyword search (BM25). If a model does not beat it, you do not need the model.
+- **Shorter vectors:** the same questions with smaller vectors, to see how much quality they lose.
+- **Mixing models:** can you index with one model and search with the other? Google does not document or guarantee it.
+
+The questions were frozen in a commit before any model ran.
+
+## Limits
+
+- The collection is small. Each question is worth 1.7 points, so the results are a hint about these texts and not a ranking of the models.
+- The texts are the author's. An AI proposed the questions, and the author reviewed them.
+- It measures the compressed version (q8) of EmbeddingGemma 2, not the full one.
+- The time for Gemini includes the network. It is what a user notices, not the speed of the model.
+- It is an example to learn from, not a library. It has no server, vector database or RAG.
+
+## Run the benchmark
+
+```bash
+go run . bench                                        # keywords, both models and the mixes
+go run . bench -models gemma                          # keywords and Gemma, without a key
+go run . bench -latency                               # also measures the time per question
+go run . bench -models fake -out /tmp/fake-results    # checks the program, measures nothing
+```
+
+It writes `results.json` and `summary.md` in `results/`, replacing the published figures. Use `-out` to write to another folder. Neither file has the text of any question or document.
+
+| Option | What it does |
+|---|---|
+| `-models` | Models to measure, separated by commas: `gemma,gemini` by default. `fake` goes alone and needs `-out` |
+| `-out` | Folder for the report: `results` by default |
+| `-latency` | Also asks every question one at a time, without cache |
+| `-gemini-price` | Dollars per million input tokens: 0.20 by default |
+| `-data` | Folder with your own `corpus.jsonl` and `queries.jsonl`. It needs `-out` |
+| `-allow-cloud` | Allows sending your own collection to Gemini |
+
+The vectors are saved in `.cache/`, so a second run asks for none. It only makes one small control request to Gemini.
+
+**With your own collection**, nothing goes to Gemini unless you add `-allow-cloud`. First check that the texts have no passwords, keys or tokens. The [format is in spec 04](docs/specs/04-local-collection.md).
+
+```bash
+go run . bench -data ~/my-collection -out ~/my-collection/results
+```
+
+The steps of the published measurement are in [spec 06](docs/specs/06-real-measurement.md).
+
+## Run the tests
+
+```bash
+go test ./...
+```
+
+The tests need no network, no Ollama and no credentials.
+
+## How it was built
+
+Coding agents wrote most of this example, directed by [MOTAAL](https://gitlab.com/gallego.cesar/ralph/-/tree/feat/motal), which plans the work and integrates it, and by the Go version of Ralph in [the same repository](https://gitlab.com/gallego.cesar/ralph), which runs each agent in a loop. Santander AI Lab publishes [an open source Ralph](https://github.com/SantanderAI/ralph) in Bash and PowerShell.
+
+A previous example, [adk-go-decision-gate](https://bazarum.github.io/adk-go-decision-gate/), asks when an agent like these should stop and ask a person.
 
 ## Specs
 
-The design is in [`docs/specs/`](docs/specs/README.md): scope, architecture and how the measurement works. The questions were frozen in a commit before any model ran.
+The design is in [`docs/specs/`](docs/specs/README.md): scope, architecture and how the measurement works.
 
 ## License
 
-[Apache 2.0](LICENSE). This is a personal project.
+[Apache 2.0](https://github.com/bazarum/gemma-gemini-embeddings-go/blob/main/LICENSE). This is a personal project and is not an official Google product.

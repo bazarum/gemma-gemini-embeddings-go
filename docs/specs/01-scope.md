@@ -27,6 +27,8 @@ In: two models, exact search by cosine similarity, a keyword search (BM25) as th
 
 Out: server or API, vector database, approximate index, automatic document chunking, RAG or answer generation, images, audio, video, fine-tuning, deployment, web interface and configuration files.
 
+The documentation site is not a web interface: the README, `_config.yml` and `docs/pages/` are published with GitHub Pages.
+
 When in doubt, choose the shortest option that meets the acceptance criteria.
 
 ## Working rules

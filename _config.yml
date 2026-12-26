@@ -1,0 +1,15 @@
+title: gemma-gemini-embeddings-go
+description: Search by meaning in Go, on your laptop or in the cloud.
+theme: jekyll-theme-primer
+exclude:
+  - AGENTS.md
+  - CLAUDE.md
+  - go.mod
+  - go.sum
+  - "*.go"
+  - internal/
+  - scripts/
+  - testdata/
+  - vault/
+  - plan/
+  - docs/pages/*.archify.md
