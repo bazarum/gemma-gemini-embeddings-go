@@ -1,5 +1,5 @@
 // Package corpus holds the tests that verify the rules of testdata/corpus.jsonl
-// defined in docs/specs/03-medicion.md: every text is a literal substring of
+// defined in docs/specs/03-measurement.md: every text is a literal substring of
 // its source file, every line carries exactly the six required fields, and the
 // corpus respects the group counts and word bounds. No network, no credentials.
 package corpus
@@ -73,7 +73,7 @@ func loadCorpus(t *testing.T) []corpusLine {
 // resolveFile validates that a corpus file value points inside
 // testdata/sources/ and returns its path relative to this test package.
 // The corpus stores file values as paths inside testdata/sources/
-// (e.g. "sources/es/articulo.md"), per docs/specs/03-medicion.md.
+// (e.g. "sources/es/articulo.md"), per docs/specs/03-measurement.md.
 func resolveFile(t *testing.T, file string) string {
 	t.Helper()
 	rel := filepath.Clean(strings.TrimPrefix(filepath.Clean(file), "testdata/"))
@@ -241,4 +241,23 @@ func hasFuncLine(data []byte) bool {
 		}
 	}
 	return false
+}
+
+// TestGoTitlesAreFunctionNames checks the title rule of spec 03 for code.
+func TestGoTitlesAreFunctionNames(t *testing.T) {
+	f, err := os.Open("../../testdata/corpus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	for dec.More() {
+		var e struct{ ID, Group, Title, Text string }
+		if err := dec.Decode(&e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Group == "go" && !strings.Contains(e.Text, " "+e.Title+"(") {
+			t.Errorf("%s: title %q is not the name of its function", e.ID, e.Title)
+		}
+	}
 }

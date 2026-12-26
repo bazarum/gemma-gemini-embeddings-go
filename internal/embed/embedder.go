@@ -2,7 +2,7 @@ package embed
 
 import "context"
 
-// Kind indicates the prefix format used for a text, per docs/specs/02-arquitectura.md.
+// Kind indicates the prefix format used for a text, per docs/specs/02-architecture.md.
 type Kind int
 
 // Kinds of text sent to the embedder; prefix literals live in prefix.go.

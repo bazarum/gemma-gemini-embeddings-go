@@ -17,7 +17,7 @@ import (
 )
 
 // All tests in this file use the fake embedder and httptest only: no
-// network, no Ollama and no credentials (docs/specs/01-objetivo.md).
+// network, no Ollama and no credentials (docs/specs/01-scope.md).
 
 // withWorkDir runs fn with the working directory changed to dir.
 func withWorkDir(t *testing.T, dir string, fn func()) {
@@ -344,5 +344,76 @@ func TestBestRank(t *testing.T) {
 	}
 	if r := bestRank(docVecs, qv, []float32{9, 9}); r != 0 {
 		t.Errorf("bestRank of unknown answer = %d, want 0", r)
+	}
+}
+
+// TestQueryTexts checks that questions about code use their own prefix and
+// that no translation reaches the model.
+func TestQueryTexts(t *testing.T) {
+	data, err := os.ReadFile(queriesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var translations []string
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for dec.More() {
+		var row struct{ Translation string }
+		if err := dec.Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Translation != "" {
+			translations = append(translations, row.Translation)
+		}
+	}
+	queries, err := loadQueries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := 0
+	for i, text := range queryTexts(queries) {
+		sent := embed.TextString(text)
+		isCode := strings.HasPrefix(sent, "task: code retrieval | query: ")
+		if isCode {
+			code++
+		}
+		if isCode != (queries[i].Group == "code") {
+			t.Errorf("%s: wrong prefix in %q", text.ID, sent)
+		}
+		for _, tr := range translations {
+			if strings.Contains(sent, tr) {
+				t.Errorf("%s: a translation reaches the model", text.ID)
+			}
+		}
+	}
+	if code != 15 || len(translations) != 38 {
+		t.Errorf("got %d code questions and %d translations, want 15 and 38", code, len(translations))
+	}
+}
+
+// TestOllamaErrorsSayWhatToRun checks criterion A7 in both subcommands.
+func TestOllamaErrorsSayWhatToRun(t *testing.T) {
+	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"error":"model \"x\" not found, try pulling it first"}`)
+	}))
+	defer missing.Close()
+	stopped := httptest.NewServer(http.NotFoundHandler())
+	stopped.Close()
+
+	for _, tc := range []struct{ name, host, want string }{
+		{"missing model", missing.URL, "ollama pull " + gemmaModelTag},
+		{"stopped", stopped.URL, "ollama serve"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OLLAMA_HOST", tc.host)
+			for sub, err := range map[string]error{
+				"search": runSearch([]string{"-model", "gemma", "hello"}),
+				"bench":  runBench([]string{"-model", "gemma"}),
+			} {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("%s: error %v does not say %q", sub, err, tc.want)
+				}
+			}
+		})
 	}
 }

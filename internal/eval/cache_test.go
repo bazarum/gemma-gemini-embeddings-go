@@ -49,13 +49,13 @@ func TestCrossoverRule(t *testing.T) {
 
 func TestCompareSearchers(t *testing.T) {
 	// onlyA/onlyB are the questions one searcher alone hits and the other misses.
-	if v := CompareSearchers(3, 3); v != "empate en esta muestra" {
+	if v := CompareSearchers(3, 3); v != "tie on this sample" {
 		t.Errorf("difference 0: got %q", v)
 	}
-	if v := CompareSearchers(5, 0); v != "empate en esta muestra" {
+	if v := CompareSearchers(5, 0); v != "tie on this sample" {
 		t.Errorf("difference 5: got %q", v)
 	}
-	if v := CompareSearchers(6, 0); v == "empate en esta muestra" {
+	if v := CompareSearchers(6, 0); v == "tie on this sample" {
 		t.Errorf("difference 6: got %q, want not a tie", v)
 	}
 }

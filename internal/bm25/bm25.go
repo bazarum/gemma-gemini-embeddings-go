@@ -1,5 +1,5 @@
 // Package bm25 holds the BM25 keyword search used as a reference baseline,
-// per docs/specs/02-arquitectura.md. No external dependencies.
+// per docs/specs/02-architecture.md. No external dependencies.
 package bm25
 
 import (

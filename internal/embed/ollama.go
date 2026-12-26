@@ -122,6 +122,13 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		// Ollama explains the failure in the "error" field, for example that
+		// the model has not been pulled.
+		var fail ollamaResponse
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if json.Unmarshal(data, &fail) == nil && fail.Error != "" {
+			return nil, fmt.Errorf("embed: POST /api/embed: status %d: %s", resp.StatusCode, fail.Error)
+		}
 		return nil, fmt.Errorf("embed: POST /api/embed: unexpected status %d", resp.StatusCode)
 	}
 	respBody, err := io.ReadAll(resp.Body)
@@ -142,7 +149,7 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 		return nil, fmt.Errorf("embed: got %d vectors for %d texts", len(out.Embeddings), len(texts))
 	}
 	// Each vector is checked against the text it belongs to, so the error
-	// names that text's ID (A4 of docs/specs/01-objetivo.md).
+	// names that text's ID (A4 of docs/specs/01-scope.md).
 	vectors := make([][]float32, len(out.Embeddings))
 	for i, raw := range out.Embeddings {
 		id := texts[i].ID

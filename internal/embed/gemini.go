@@ -14,7 +14,7 @@ import (
 )
 
 // Gemini client configuration, per the "Gemini Embedding 2" section of
-// docs/specs/02-arquitectura.md.
+// docs/specs/02-architecture.md.
 const (
 	// geminiModel is the embedding model, with its full tag so results
 	// can be repeated.
@@ -106,7 +106,7 @@ func (e *GeminiEmbedder) Name() string { return geminiModel }
 
 // Embed returns one vector of geminiOutDims dimensions per text, in the
 // same order. Each text is sent as the single Part of its own Content, with
-// the prefix from the "Prefijos" section: the task goes in the prefix, never
+// the prefix from the "Prefixes" section: the task goes in the prefix, never
 // as a task-type field of the request. 429 and 5xx responses get a single
 // retry with a wait; if it fails again the error is returned.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
@@ -183,7 +183,7 @@ func validEmbedding(v []float32) ([]float32, error) {
 
 // textWithPrefix returns the text to send for t: the full prefixed text.
 // The prefix comes from TextString, the single prefix function of the
-// package (prefix.go), so the literals of the "Prefijos" section live in
+// package (prefix.go), so the literals of the "Prefixes" section live in
 // exactly one place.
 func textWithPrefix(t Text) string {
 	return TextString(t)

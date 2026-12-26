@@ -18,7 +18,7 @@ func TestOllamaEmbed(t *testing.T) {
 
 	texts := []Text{{
 		ID:   "q1",
-		Body: "¿cómo se instala Go?",
+		Body: "how do I install Go?",
 		Kind: Query,
 	}}
 	goodVec := make([]float32, 768)
@@ -110,7 +110,7 @@ func TestOllamaEmbed(t *testing.T) {
 		if gotTruncate {
 			t.Error("truncate = true, want false")
 		}
-		want := "task: search result | query: ¿cómo se instala Go?"
+		want := "task: search result | query: how do I install Go?"
 		if len(gotInput) != 1 || gotInput[0] != want {
 			t.Errorf("input = %q, want %q", gotInput, want)
 		}
@@ -118,8 +118,8 @@ func TestOllamaEmbed(t *testing.T) {
 
 	t.Run("errors name the text ID", func(t *testing.T) {
 		texts := []Text{
-			{ID: "bueno", Body: "texto válido", Kind: Query},
-			{ID: "malo", Body: "texto con vector defectuoso", Kind: Query},
+			{ID: "good", Body: "valid text", Kind: Query},
+			{ID: "bad", Body: "text with a broken vector", Kind: Query},
 		}
 		good := make([]float32, 768)
 		good[0] = 0.5
@@ -133,7 +133,7 @@ func TestOllamaEmbed(t *testing.T) {
 			body string // full JSON response body
 		}{
 			{
-				// Two vectors for two texts; the second ("malo") is empty.
+				// Two vectors for two texts; the second ("bad") is empty.
 				name: "empty vector",
 				body: `{"embeddings":[` + string(goodJSON) + `,[]]}`,
 			},
@@ -173,8 +173,8 @@ func TestOllamaEmbed(t *testing.T) {
 						t.Errorf("error = %q, want it to report the vector/text counts", err)
 					}
 				default:
-					if !strings.Contains(err.Error(), "malo") {
-						t.Errorf("error = %q, want it to name the text ID %q", err, "malo")
+					if !strings.Contains(err.Error(), "bad") {
+						t.Errorf("error = %q, want it to name the text ID %q", err, "bad")
 					}
 				}
 			})

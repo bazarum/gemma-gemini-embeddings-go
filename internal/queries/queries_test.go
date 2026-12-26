@@ -1,6 +1,6 @@
 // Package queries holds the tests that verify the rules of
-// testdata/queries.jsonl defined in docs/specs/03-medicion.md: every line is a
-// JSON object with exactly the seven required keys, ids are unique per
+// testdata/queries.jsonl defined in docs/specs/03-measurement.md: every line is a
+// JSON object with exactly the required keys, ids are unique per
 // question (no id == answer_id == group_id equality is required), the counts
 // and styles per group are as frozen, and every answer_id/group_id points to
 // an existing corpus text whose group matches the language and kind fixed by
@@ -51,6 +51,9 @@ type query struct {
 	GroupID  string `json:"group_id"`
 	Style    string `json:"style"`
 	Kind     string `json:"kind"`
+
+	// Translation is the English version of a Spanish question, for readers.
+	Translation string `json:"translation"`
 }
 
 type corpusEntry struct {
@@ -129,16 +132,13 @@ func TestQueriesHaveRequiredFields(t *testing.T) {
 			t.Errorf("line %d: invalid JSON: %v", lineNum, err)
 			continue
 		}
-		if len(obj) != len(requiredFields) {
-			t.Errorf("line %d: got %d keys, want exactly %d (%s)", lineNum, len(obj), len(requiredFields), strings.Join(requiredFields, ", "))
-		}
 		for _, key := range requiredFields {
 			if _, ok := obj[key]; !ok {
 				t.Errorf("line %d: missing key %q", lineNum, key)
 			}
 		}
 		for key := range obj {
-			if !contains(requiredFields, key) {
+			if key != "translation" && !contains(requiredFields, key) {
 				t.Errorf("line %d: unexpected key %q", lineNum, key)
 			}
 		}
@@ -268,6 +268,24 @@ func TestQueriesAnswerIdsExist(t *testing.T) {
 			t.Errorf("query %d (%s): answer %q has corpus group %q, want %q (fixed by query group %q)",
 				i+1, q.ID, q.AnswerID, group, wantCorpusGroup, q.Group)
 		}
+	}
+}
+
+// TestSpanishQueriesHaveTranslation checks that exactly the Spanish questions
+// carry an English translation: es-es, es-en and the 8 Spanish code questions.
+func TestSpanishQueriesHaveTranslation(t *testing.T) {
+	translated := 0
+	for _, q := range loadQueries(t) {
+		if q.Translation != "" {
+			translated++
+		}
+		spanish := strings.Contains(q.Question, "¿")
+		if spanish != (q.Translation != "") {
+			t.Errorf("%s: Spanish = %v but translation = %q", q.ID, spanish, q.Translation)
+		}
+	}
+	if translated != 38 {
+		t.Errorf("got %d translations, want 38", translated)
 	}
 }
 

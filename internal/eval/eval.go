@@ -1,5 +1,5 @@
 // Package eval holds the metrics and the report of the benchmark,
-// per docs/specs/02-arquitectura.md. No external dependencies.
+// per docs/specs/02-architecture.md. No external dependencies.
 package eval
 
 import (
@@ -27,14 +27,14 @@ func MRR(rank int, topK int) float64 {
 // Report renders the results of one searcher: hits at 1 and at 5 and
 // the MRR sum, always as counts, with the total number of questions.
 func Report(searcher string, hits1 int, hits5 int, mrrSum float64, total int) string {
-	return fmt.Sprintf("%s: acierto@1 %d/%d, acierto@5 %d/%d, MRR@10 %.2f (%d preguntas)",
+	return fmt.Sprintf("%s: hits@1 %d/%d, hits@5 %d/%d, MRR@10 %.2f (%d questions)",
 		searcher, hits1, total, hits5, total, mrrSum, total)
 }
 
 // SampleReport is the short line for one searcher's sample results, with
 // the hit counts always shown, never only percentages.
 func SampleReport(searcher string, hits1 int, hits5 int, mrrSum float64, total int) string {
-	return fmt.Sprintf("%s: acierto@1 %d/%d, acierto@5 %d/%d, MRR@10 %.2f (%d preguntas)",
+	return fmt.Sprintf("%s: hits@1 %d/%d, hits@5 %d/%d, MRR@10 %.2f (%d questions)",
 		searcher, hits1, total, hits5, total, mrrSum, total)
 }
 

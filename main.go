@@ -1,8 +1,8 @@
 // Command gemma-gemini-embeddings-go is a small terminal example: it
 // searches a small collection by meaning with EmbeddingGemma 2 (local,
 // through Ollama) or Gemini Embedding 2 (Gemini API), with the fake
-// embedder for tests. Two subcommands, per docs/specs/01-objetivo.md and
-// docs/specs/02-arquitectura.md:
+// embedder for tests. Two subcommands, per docs/specs/01-scope.md and
+// docs/specs/02-architecture.md:
 //
 //	search -model <gemma|gemini|fake> [-k N] "question"
 //	bench [-model <gemma|gemini|fake>]
@@ -71,6 +71,26 @@ type query struct {
 	Question string `json:"question"`
 	AnswerID string `json:"answer_id"`
 	Group    string `json:"group"`
+	Kind     string `json:"kind"`
+}
+
+// embedKind returns the prefix kind of the question: questions about code
+// have their own.
+func (q query) embedKind() embed.Kind {
+	if q.Kind == "code_query" {
+		return embed.CodeQuery
+	}
+	return embed.Query
+}
+
+// queryTexts returns what is sent to the model for each question. The English
+// translation in the file is for readers and is never sent.
+func queryTexts(queries []query) []embed.Text {
+	texts := make([]embed.Text, len(queries))
+	for i, q := range queries {
+		texts[i] = embed.Text{ID: q.ID, Body: q.Question, Kind: q.embedKind()}
+	}
+	return texts
 }
 
 // searchHit is one ranked search result.
@@ -199,13 +219,10 @@ func runBench(args []string) error {
 
 	// The corpus is embedded as Documents and the queries as Questions;
 	// one Embed call over the whole batch, one vector per text in order.
-	texts := docsToTexts(docs)
-	for _, q := range queries {
-		texts = append(texts, embed.Text{ID: q.ID, Body: q.Question, Kind: embed.Query})
-	}
+	texts := append(docsToTexts(docs), queryTexts(queries)...)
 	vectors, err := emb.Embed(context.Background(), texts)
 	if err != nil {
-		return fmt.Errorf("embedding batch: %w", err)
+		return fmt.Errorf("embedding batch: %w", explainError(emb, err))
 	}
 	if len(vectors) != len(texts) {
 		return fmt.Errorf("embedder returned %d vectors for %d texts", len(vectors), len(texts))
@@ -320,9 +337,17 @@ func embedDocsAndQuery(ctx context.Context, emb embed.Embedder, docs []doc, ques
 	texts = append(texts, embed.Text{ID: "query", Body: question, Kind: embed.Query})
 	vectors, err := emb.Embed(ctx, texts)
 	if err != nil {
-		return nil, ollamaError(err)
+		return nil, explainError(emb, err)
 	}
 	return vectors, nil
+}
+
+// explainError adds the Ollama commands only when Ollama is the one failing.
+func explainError(emb embed.Embedder, err error) error {
+	if _, ok := emb.(*embed.Ollama); ok {
+		return ollamaError(err)
+	}
+	return err
 }
 
 // ollamaError enriches Ollama transport failures with the commands to run

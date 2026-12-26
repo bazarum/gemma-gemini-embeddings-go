@@ -3,9 +3,9 @@ package embed
 import "fmt"
 
 // TextString builds the exact text sent to the model for t, using the single
-// prefix function of the package. Literals come from the «Prefijos» table of
-// docs/specs/02-arquitectura.md, recorded in
-// vault/conocimiento/embed-contrato-y-prefijos.md:
+// prefix function of the package. Literals come from the "Prefixes" table of
+// docs/specs/02-architecture.md, recorded in
+// vault/conocimiento/embed-contract-and-prefixes.md:
 //
 //	Query:     "task: search result | query: <content>"
 //	CodeQuery: "task: code retrieval | query: <content>"
