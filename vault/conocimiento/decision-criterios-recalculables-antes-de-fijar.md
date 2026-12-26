@@ -1,12 +1,13 @@
 ---
 name: decision-criterios-recalculables-antes-de-fijar
-description: "Consultar antes de fijar una cifra, un conteo o una igualdad en un criterio de tarea o una restricción: recalcularla contra la spec citada y contra las demás condiciones del propio criterio, y comprobar que todas sean simultáneamente satisfacibles."
+description: "Consultar antes de fijar una cifra, un conteo, una igualdad o una condición de hoja (artefactos creados, dependencias) en un criterio de tarea o una restricción: recalcularla contra la spec citada y contra las demás condiciones del propio criterio y del plan, y comprobar que todas sean simultáneamente satisfacibles."
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: decision
   marcas:
     - {id: 1fb563aa3712, tipo: mencion, loop: 0, fecha: 2026-12-26T10:51:14.553209Z, objetivo: build-the-embeddings-search-example-buil, tarea: "07"}
-  ultima_marca: 2026-12-26T10:51:14.553209Z
+    - {id: f69aec95f088, tipo: mencion, loop: 0, fecha: 2026-12-26T10:58:16.333546Z, objetivo: build-the-embeddings-search-example-buil, tarea: "09"}
+  ultima_marca: 2026-12-26T10:58:16.333546Z
   ultimo_uso_loop: 0
 ---
 
@@ -57,6 +58,41 @@ no hacerlo es un veto de revisión o una desviación justificada por el juez.
   documentando la desviación a favor: los datos cumplen 7 por grupo (28 en
   total), que es la cifra verificable y la del spec.
 
+## La tercera ocurrencia: condiciones de una hoja no simultáneamente satisfacibles
+
+Destilada de las tareas `09` (núcleo de arquitectura y clientes de modelos)
+y `12` (métricas, caché e informe en `internal/eval`) del mismo objetivo,
+tras la review de la tarea 11. El patrón de la regla 3 reaparece fuera de las
+cifras fijadas: las **condiciones de una hoja** (qué declara como «Artefactos
+creados» y de qué depende) pueden ser incompatibles entre sí, o con las hojas
+hermanas del plan, si se escriben sin recalcular contra el resto del plan.
+
+Dos formas de la misma incompatibilidad:
+
+- **Hoja 09 — artefactos con dos dueños.** La subtarea de Ollama declaraba
+  como «Artefactos creados» ficheros (`internal/vector/vector.go`,
+  `internal/embed/ollama.go`, `internal/embed/gemini.go` y sus tests) que las
+  tareas publicadas 03, 04 y 05 ya crean. Dos condiciones del propio plan no
+  son simultáneamente satisfacibles: «un artefacto lo crea una única tarea» y
+  «esta subtarea crea esos ficheros». El validador lo rechazó en la primera
+  pasada; la corrección movió esos ficheros a `## Dependencias` como
+  `- construcción:` y dejó los «Artefactos creados» en `ninguna` (los únicos
+  artefactos nuevos son las pruebas del núcleo puro), validado con
+  `concilio validar tarea … → ok: tarea válida`.
+- **Hoja 12 — dependencia de pruebas de fase posterior.** La revisión 1 era
+  `Tipo: implementación` pero declaraba en `## Dependencias` y exigía en verde
+  en su `[juez]` `internal/eval/metrics_test.go` e
+  `internal/eval/crossover_test.go`, creados por la tarea 08 de fase
+  posterior. Una tarea de implementación no puede depender de pruebas de una
+  fase posterior: sus condiciones tampoco son simultáneamente satisfacibles.
+  La corrección eliminó esa dependencia y su exigencia en verde; la única
+  prueba que la hoja crea y deja en verde es su propia `cache_test.go`.
+
+Regla práctica derivada: antes de fijar «Artefactos creados» en una subtarea,
+recalcular contra el resto del plan (`grep` de esos ficheros en las demás
+hojas) y contra la fase de la tarea; un artefacto tiene un único dueño y una
+hoja nunca depende de pruebas de una fase posterior.
+
 ## Evidencia
 
 - `plan/build-the-embeddings-search-example-buil/stream-1/07.md`,
@@ -71,6 +107,14 @@ no hacerlo es un veto de revisión o una desviación justificada por el juez.
   del `[juez]` y su Evidence (líneas 55–56): veredicto APROBADO con las dos
   desviaciones a favor (grep de ausencia que devuelve 2 por los comentarios,
   y `grep -c '"style": "literal"'` = 28, no 42).
+- `plan/build-the-embeddings-search-example-buil/stream-1/09.md`, nota final
+  «Nota sobre una decisión del validador» (línea 77): rechazo del validador a
+  declarar como «Artefactos creados» ficheros creados por las tareas 03/04/05
+  y corrección pasando los ficheros a `## Dependencias`.
+- `plan/build-the-embeddings-search-example-buil/stream-1/12.md`, sección
+  «Objeciones de guardián del método» (línea 11): revisión 1 dependía de las
+  pruebas `metrics_test.go` y `crossover_test.go` de la tarea 08 (fase
+  posterior); la corrección elimina esa dependencia y su exigencia en verde.
 - `docs/specs/03-medicion.md` línea 37: «En cada grupo, 7 usan palabras del
   texto y las demás lo dicen de otra forma» (la spec no copia el total; la
   aritmética 7×4=28 la hace quien fija el criterio).
@@ -89,5 +133,9 @@ no hacerlo es un veto de revisión o una desviación justificada por el juez.
 - `vault/conocimiento/metodo-inventario-real-antes-de-cantidades.md`: verifica
   el inventario antes de fijar cantidades; esta nota verifica las cifras
   fijadas contra la spec y contra el propio criterio.
+- `vault/conocimiento/marcas-uso-vault.md`: el contrato de fase 0 de
+  `ralph-loop skills` («un artefacto lo crea una única tarea») es la regla que
+  la tercera ocurrencia de esta nota aplica al recalcular las hojas antes de
+  fijar sus condiciones.
 - `AGENTS.md`: las specs de `docs/specs/` son la fuente de verdad; si una API
   o un criterio no se comporta como una spec dice, se para y se reporta.
