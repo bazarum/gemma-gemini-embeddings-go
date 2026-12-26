@@ -1,0 +1,348 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gemma-gemini-embeddings-go/internal/embed"
+)
+
+// All tests in this file use the fake embedder and httptest only: no
+// network, no Ollama and no credentials (docs/specs/01-objetivo.md).
+
+// withWorkDir runs fn with the working directory changed to dir.
+func withWorkDir(t *testing.T, dir string, fn func()) {
+	t.Helper()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("Chdir(%s): %v", dir, err)
+	}
+	defer os.Chdir(old)
+	fn()
+}
+
+// newModuleWithMain builds the module with the current main.go and copies
+// it, together with testdata/, into a fresh temporary directory, so the
+// subprocess tests run against an isolated copy (fake embedder only).
+func newModuleWithMain(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	build := exec.Command("go", "build", "-o", filepath.Join(dir, "demo"), ".")
+	build.Dir = repoRoot(t)
+	build.Env = append(os.Environ(), "GEMINI_API_KEY=") // never a real key
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	td := filepath.Join(dir, "testdata")
+	if err := os.MkdirAll(td, 0o755); err != nil {
+		t.Fatalf("creating testdata dir: %v", err)
+	}
+	if err := os.CopyFS(td, os.DirFS(filepath.Join(repoRoot(t), "testdata"))); err != nil {
+		t.Fatalf("copying testdata: %v", err)
+	}
+	return dir
+}
+
+// repoRoot returns the repository root: the directory that holds go.mod,
+// found by walking up from the test working directory.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found above the test directory")
+		}
+		dir = parent
+	}
+}
+
+// runDemo runs the built binary in dir and returns its output and exit
+// code. GEMINI_API_KEY and OLLAMA_HOST are cleared from the environment.
+func runDemo(t *testing.T, dir string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(dir, "demo"), args...)
+	cmd.Dir = dir
+	env := []string{}
+	for _, kv := range cmd.Environ() {
+		if !strings.HasPrefix(kv, "GEMINI_API_KEY=") && !strings.HasPrefix(kv, "OLLAMA_HOST=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "PATH="+os.Getenv("PATH"))
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	exit := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		exit = ee.ExitCode()
+	} else if err != nil {
+		t.Fatalf("running demo: %v", err)
+	}
+	return out.String(), exit
+}
+
+// TestSearchFakeRanking checks criterion A1: with the fake embedder,
+// search prints the results ordered by similarity, each with its rank,
+// score and identifier.
+func TestSearchFakeRanking(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "search", "-model", "fake", "-k", "5", "how do I stop an agent from merging on its own?")
+	if exit != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", exit, out)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("got %d result lines, want 5; output:\n%s", len(lines), out)
+	}
+	prev := 1.1
+	for i, line := range lines {
+		var rank int
+		var score float64
+		var id, title string
+		if _, err := fmt.Sscanf(line, "%d. %f  %s  %s", &rank, &score, &id, &title); err != nil {
+			t.Fatalf("line %d %q does not match the result format: %v", i+1, line, err)
+		}
+		if rank != i+1 {
+			t.Errorf("line %d has rank %d, want %d", i+1, rank, i+1)
+		}
+		if score > prev {
+			t.Errorf("line %d score %.2f is higher than the previous %.2f (not sorted)", i+1, score, prev)
+		}
+		prev = score
+		if id == "" || title == "" {
+			t.Errorf("line %d missing id or title: %q", i+1, line)
+		}
+	}
+}
+
+// TestSearchGeminiMissingKey checks criterion A6: without GEMINI_API_KEY,
+// search -model gemini fails with a clear message, a non-zero exit code
+// and no network request.
+func TestSearchGeminiMissingKey(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "search", "-model", "gemini", "test")
+	if exit == 0 {
+		t.Fatalf("exit = 0, want non-zero; output:\n%s", out)
+	}
+	if !strings.Contains(out, "GEMINI_API_KEY is not set") {
+		t.Errorf("output does not ask for the key:\n%s", out)
+	}
+	if !strings.Contains(out, "GEMINI_API_KEY") {
+		t.Errorf("output does not name the variable:\n%s", out)
+	}
+}
+
+// TestBenchWritesResults checks the happy path of bench: with the fake
+// embedder and testdata/, it writes results/results.json and
+// results/summary.md.
+func TestBenchWritesResults(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "bench")
+	if exit != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", exit, out)
+	}
+	if !strings.Contains(out, "wrote results/results.json and results/summary.md") {
+		t.Errorf("output = %q, want the wrote line", out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "results", "results.json"))
+	if err != nil {
+		t.Fatalf("reading results.json: %v", err)
+	}
+	var res benchResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatalf("decoding results.json: %v", err)
+	}
+	if res.Model != "fake" || res.Docs == 0 || res.Queries == 0 {
+		t.Errorf("results.json = %+v, want model fake with docs and queries", res)
+	}
+	if res.HitsAt1 < 0 || res.HitsAt5 < res.HitsAt1 {
+		t.Errorf("hits inconsistent: %+v", res)
+	}
+	summary, err := os.ReadFile(filepath.Join(dir, "results", "summary.md"))
+	if err != nil {
+		t.Fatalf("reading summary.md: %v", err)
+	}
+	if !strings.Contains(string(summary), "Model: fake") {
+		t.Errorf("summary.md does not mention the model:\n%s", summary)
+	}
+}
+
+// TestUnknownSubcommand checks that an unknown subcommand exits non-zero.
+func TestUnknownSubcommand(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "frobnicate")
+	if exit == 0 {
+		t.Fatalf("exit = 0, want non-zero; output:\n%s", out)
+	}
+	if !strings.Contains(out, "unknown subcommand") {
+		t.Errorf("output = %q, want unknown subcommand", out)
+	}
+}
+
+// countingEmbedder wraps embed.Fake and counts Embed calls.
+type countingEmbedder struct {
+	embed.Fake
+	calls int
+}
+
+func (c *countingEmbedder) Embed(ctx context.Context, texts []embed.Text) ([][]float32, error) {
+	c.calls++
+	return c.Fake.Embed(ctx, texts)
+}
+
+// TestEmbedDocsAndQuerySingleBatch checks that search embeds the corpus
+// and the question in one Embed call, with the documents as Document and
+// the question as Query.
+func TestEmbedDocsAndQuerySingleBatch(t *testing.T) {
+	c := &countingEmbedder{}
+	docs := []doc{{ID: "d1", Title: "T", Text: "body one"}, {ID: "d2", Title: "", Text: "body two"}}
+	vectors, err := embedDocsAndQuery(context.Background(), c, docs, "the question")
+	if err != nil {
+		t.Fatalf("embedDocsAndQuery: %v", err)
+	}
+	if c.calls != 1 {
+		t.Fatalf("Embed called %d times, want 1", c.calls)
+	}
+	if len(vectors) != len(docs)+1 {
+		t.Fatalf("got %d vectors, want %d", len(vectors), len(docs)+1)
+	}
+}
+
+// TestNewEmbedderFakeAndUnknown checks the embedder factory for the fake
+// model and an unknown one.
+func TestNewEmbedderFakeAndUnknown(t *testing.T) {
+	e, err := newEmbedder(modelFake)
+	if err != nil {
+		t.Fatalf("newEmbedder(fake): %v", err)
+	}
+	if e.Name() != "fake" {
+		t.Errorf("Name() = %q, want fake", e.Name())
+	}
+	if _, err := newEmbedder("nope"); err == nil || !strings.Contains(err.Error(), "unknown model") {
+		t.Errorf("newEmbedder(nope) error = %v, want unknown model", err)
+	}
+}
+
+// TestNewEmbedderGeminiNoKey checks that the gemini model fails without
+// GEMINI_API_KEY before any request (criterion A6).
+func TestNewEmbedderGeminiNoKey(t *testing.T) {
+	os.Unsetenv("GEMINI_API_KEY")
+	_, err := newEmbedder(modelGemini)
+	if err == nil {
+		t.Fatal("newEmbedder(gemini) without a key ended without error")
+	}
+	if !strings.Contains(err.Error(), "GEMINI_API_KEY") {
+		t.Errorf("error = %q, want the key name", err)
+	}
+}
+
+// TestNewEmbedderGemmaUsesOllamaHost checks that the gemma model builds an
+// Ollama embedder (no request is made here).
+func TestNewEmbedderGemmaUsesOllamaHost(t *testing.T) {
+	e, err := newEmbedder(modelGemma)
+	if err != nil {
+		t.Fatalf("newEmbedder(gemma): %v", err)
+	}
+	if e == nil {
+		t.Fatal("newEmbedder(gemma) returned no embedder")
+	}
+}
+
+// TestOllamaErrorUnreachable checks criterion A7: a connection failure is
+// enriched with the command to start Ollama.
+func TestOllamaErrorUnreachable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	addr := srv.URL
+	srv.Close() // nothing listens on addr now
+	_, err := cosine(nil, []float32{1})
+	if err == nil {
+		t.Fatal("cosine(nil, x) ended without error")
+	}
+	// Build the error the Ollama client produces on a refused connection.
+	_, dialErr := http.Get(addr + "/api/embed")
+	if dialErr == nil {
+		t.Skip("unexpectedly connected to a closed test server")
+	}
+	got := ollamaError(dialErr)
+	if !strings.Contains(got.Error(), "ollama serve") {
+		t.Errorf("error = %q, want the ollama serve command", got)
+	}
+}
+
+// TestOllamaErrorModelMissing checks criterion A7: a missing-model error
+// names the pull command and the full model tag.
+func TestOllamaErrorModelMissing(t *testing.T) {
+	underlying := fmt.Errorf("embed: server error: model %q not found, try pulling it first", gemmaModelTag)
+	got := ollamaError(underlying)
+	if !strings.Contains(got.Error(), "ollama pull "+gemmaModelTag) {
+		t.Errorf("error = %q, want the ollama pull command", got)
+	}
+	if !strings.Contains(got.Error(), gemmaModelTag) {
+		t.Errorf("error = %q, want the model tag", got)
+	}
+}
+
+// TestRankAndCosine checks the ranking math on hand-computed vectors:
+// scores sorted descending with stable ranks, and cosine errors on
+// mismatched sizes.
+func TestRankAndCosine(t *testing.T) {
+	docs := []doc{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}, {ID: "c", Title: "C"}}
+	// Hand-computed: a is identical to the query (1.0), b is orthogonal
+	// (0.0), c is opposite (-1.0).
+	vectors := [][]float32{{1, 0}, {0, 1}, {-1, 0}}
+	qv := []float32{1, 0}
+	hits := rank(docs, vectors, qv, 3)
+	if len(hits) != 3 {
+		t.Fatalf("got %d hits, want 3", len(hits))
+	}
+	want := []string{"a", "b", "c"}
+	wantScores := []float64{1.0, 0.0, -1.0}
+	for i, h := range hits {
+		if h.ID != want[i] || h.Rank != i+1 {
+			t.Errorf("hit %d = %+v, want id %s rank %d", i, h, want[i], i+1)
+		}
+		if diff := h.Score - wantScores[i]; diff > 1e-6 || diff < -1e-6 {
+			t.Errorf("hit %d score = %v, want %v", i, h.Score, wantScores[i])
+		}
+	}
+	if _, err := cosine([]float32{1, 2}, []float32{1}); err == nil {
+		t.Error("cosine of different sizes ended without error")
+	}
+	if _, err := cosine(nil, nil); err == nil {
+		t.Error("cosine of empty vectors ended without error")
+	}
+}
+
+// TestBestRank checks that the answer position is found by similarity.
+func TestBestRank(t *testing.T) {
+	docVecs := [][]float32{{1, 0}, {0, 1}, {1, 1}}
+	answer := docVecs[2]
+	qv := []float32{1, 0}
+	// a: 1.0, b: 0.0, c: ~0.707 -> order a, c, b; answer c is rank 2.
+	if r := bestRank(docVecs, qv, answer); r != 2 {
+		t.Errorf("bestRank = %d, want 2", r)
+	}
+	if r := bestRank(docVecs, qv, []float32{9, 9}); r != 0 {
+		t.Errorf("bestRank of unknown answer = %d, want 0", r)
+	}
+}

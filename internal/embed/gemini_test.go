@@ -21,6 +21,10 @@ import (
 // no Ollama and no real credentials. The client is injected with
 // WithGeminiBaseURL + WithGeminiCredential (a fake key value); the one test
 // that reads the environment uses t.Setenv with a fake value.
+//
+// The tests drive the client through the same seams Embed uses —
+// embedWithRetry, validEmbedding, truncateLocal, the count check — with
+// literal texts, and check the request shape and the response handling.
 
 const fakeAPIKey = "fake-key-not-a-credential"
 
