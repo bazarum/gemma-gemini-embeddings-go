@@ -828,11 +828,11 @@ func TestBenchLatencyPassNoCacheC12(t *testing.T) {
 		t.Errorf("median %v, p95 %v: want positive values with p95 >= median", median, p95)
 	}
 
-	// The latency pass does not touch the cache: it asks the embedder
-	// directly, so a cache directory wired for the pass stays empty even
+	// The latency pass never goes through the cache: it asks the embedder
+	// directly (the cache-free latency path of the searcher), one question
+	// at a time, so a cache directory wired for the pass stays empty even
 	// after every question has been asked.
-	// A counting embedder stands in for the model: the latency pass asks
-	// it directly, one question at a time, and never through the cache.
+	// A counting embedder stands in for the model.
 	counter := &countingEmbedder{}
 	ls, err := NewEmbedding(counter, 32) // the counting embedder's own dimension
 	if err != nil {
@@ -840,15 +840,20 @@ func TestBenchLatencyPassNoCacheC12(t *testing.T) {
 	}
 	cacheDir := t.TempDir()
 	ls.SetCacheDir(cacheDir)
+	passer, ok := ls.(interface {
+		LatencyRanks(context.Context, []Question) ([]RankRow, error)
+	})
+	if !ok {
+		t.Fatal("the embedding searcher has no cache-free latency path (C12)")
+	}
 	for _, q := range questions {
-		if _, err := ls.Ranks(ctx, []Doc{}, []Question{q}); err != nil {
+		if _, err := passer.LatencyRanks(ctx, []Question{q}); err != nil {
 			t.Fatalf("latency ask of %s: %v", q.ID, err)
 		}
 	}
-	// The embedder was asked directly for every question (the warm-up
-	// is one more ask outside the sample, so the count is len(questions)
-	// plus the warm-up), and the cache was never written: the latency
-	// pass does not read or write the cache (C12).
+	// The embedder was asked directly for every question, one question
+	// per call, and the cache was never written: the latency pass does not
+	// read or write the cache (C12).
 	if counter.calls != len(questions) {
 		t.Errorf("the latency pass made %d embedder calls, want %d: it asks every question one at a time, without cache (C12)", counter.calls, len(questions))
 	}
@@ -927,7 +932,17 @@ func TestBenchReportShapeC4toC12(t *testing.T) {
 		ByGroup:  res.ByGroup,
 		ByStyle:  res.ByStyle,
 		Dim:      768,
+		// Per question, its identifier and its rank in this search: never
+		// its text.
+		Questions: res.QuestionRanks,
 	}
+	// A whole run is being reported: the report carries the run metadata,
+	// the searches, the comparisons, the crossover and the latency section
+	// (here latency was not measured).
+	SetRun(&RunInfo{Date: "test", Commit: "test"},
+		&ReportDoc{Searches: []Summary{summary}, Comparisons: []Comparison{Compare(res, res2)}},
+		&LatencyInfo{}, summary)
+	defer SetRun(nil, nil, nil, Summary{})
 	path, err := WriteReport(dir, summary)
 	if err != nil {
 		t.Fatalf("WriteReport: %v", err)

@@ -112,6 +112,11 @@ type SearchResults struct {
 	Hits1    int
 	Hits5    int
 	RankOfID map[string]int // question id -> rank of its answer
+
+	// QuestionRanks holds one entry per question, in question order:
+	// its identifier and its rank. The report shows them per search;
+	// never the question's text (spec 05).
+	QuestionRanks []QuestionRank
 }
 
 // embedder embeds with one model at one size. All sizes of one model share
@@ -124,30 +129,9 @@ type embedder struct {
 }
 
 // SetCacheDir points the searcher's cache at another directory: tests use
-// a temporary one, the program uses ".cache/". An empty string wires the
-// no-cache shape of the latency pass: the searcher asks the embedder
-// directly, one question at a time, and never reads or writes the cache
-// (criterion C12).
-func (m *embedder) SetCacheDir(dir string) {
-	if dir == "" {
-		dir = noCacheSentinel
-	}
-	m.cacheDir = dir
-}
-
-// noCacheSentinel marks the empty cache directory: SetCacheDir("") stores
-// it, and Ranks resolves it to the no-cache latency shape.
-const noCacheSentinel = "\x00no-cache"
-
-// noCache reports whether the searcher runs without a cache.
-func (m *embedder) noCache() bool { return m.cacheDir == noCacheSentinel }
-
-// latencyRanker is the seam of the latency pass: the searcher answers
-// LatencyRanks by asking the embedder directly, one question at a time,
-// without touching the cache (criterion C12).
-type latencyRanker interface {
-	LatencyRanks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error)
-}
+// a temporary one, the program uses ".cache/". An empty string keeps the
+// default.
+func (m *embedder) SetCacheDir(dir string) { m.cacheDir = dir }
 
 // SetCacheDir points the crossover's caches at another directory.
 func (c *crossover) SetCacheDir(dir string) { c.cacheDir = dir }
@@ -292,45 +276,6 @@ func (m *embedder) SizeBytes() int {
 	return VectorBytes(sizes[m.e.Name()][0])
 }
 
-// LatencyRanks asks the embedder one question at a time, directly, without
-// reading or writing the cache (criterion C12): the latency pass measures
-// the model, not the cache. The documents travel as one uncached batch, the
-// same every question asks for.
-func (m *embedder) LatencyRanks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
-	full := m.dim
-	docTexts := make([]embed.Text, len(docs))
-	for i, d := range docs {
-		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
-	}
-	docVecs, err := m.e.Embed(ctx, docTexts)
-	if err != nil {
-		return nil, err
-	}
-	docVecs = truncateAll(docVecs, full)
-	rows := make([]RankRow, len(questions))
-	for i, q := range questions {
-		qTexts := []embed.Text{{ID: q.ID, Body: q.Text, Kind: q.Kind}}
-		qVecs, err := m.e.Embed(ctx, qTexts)
-		if err != nil {
-			return nil, err
-		}
-		qVecs = truncateAll(qVecs, full)
-		rows[i] = RankRow{Group: q.Group, Style: q.Style}
-		if len(qVecs) == 1 {
-			ids := make([]string, len(docs))
-			for i, d := range docs {
-				ids[i] = d.ID
-			}
-			r, err := RankRankOfDoc(ids, docVecs, qVecs[0], q.AnswerID)
-			if err != nil {
-				return nil, fmt.Errorf("ranking question %s: %w", q.ID, err)
-			}
-			rows[i].Rank = r
-		}
-	}
-	return rows, nil
-}
-
 func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
 	full := m.dim
 
@@ -406,6 +351,25 @@ func readOrEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cach
 	return out, nil
 }
 
+// LatencyRanks asks the embedder for the questions and returns one row per
+// question, the cache never read or written: the latency pass of spec 05
+// asks every question one at a time, straight to the embedder (criterion
+// C12). Only the ask is measured here; no ranking is produced.
+func (m *embedder) LatencyRanks(ctx context.Context, questions []Question) ([]RankRow, error) {
+	qTexts := make([]embed.Text, len(questions))
+	for i, q := range questions {
+		qTexts[i] = embed.Text{ID: q.ID, Body: q.Text, Kind: q.Kind}
+	}
+	if _, err := m.e.Embed(ctx, qTexts); err != nil {
+		return nil, err
+	}
+	rows := make([]RankRow, len(questions))
+	for i, q := range questions {
+		rows[i] = RankRow{Group: q.Group, Style: q.Style}
+	}
+	return rows, nil
+}
+
 // truncateAll truncates every vector to n dimensions with vector.Truncate,
 // which re-normalizes each one to unit length (criterion C4).
 func truncateAll(vecs [][]float32, n int) [][]float32 {
@@ -437,8 +401,9 @@ func rankRows(docs []Doc, questions []Question, docVecs, qVecs [][]float32) ([]R
 }
 
 // RunSearcher runs one searcher over the questions and returns its results:
-// hits always as counts, the MRR@10 mean over the questions and the rank of
-// each question for the comparisons.
+// hits always as counts, the MRR@10 mean over the questions, the rank of
+// each question for the comparisons and one identifier-plus-rank entry per
+// question for the report.
 func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Question) (SearchResults, error) {
 	rows, err := s.Ranks(ctx, docs, questions)
 	return runRankRows(rows, err, s, questions)
@@ -446,9 +411,6 @@ func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Questi
 
 // runRankRows folds the rows of one completed run into its results.
 func runRankRows(rows []RankRow, err error, s Searcher, questions []Question) (SearchResults, error) {
-	if err != nil {
-		return SearchResults{}, err
-	}
 	if err != nil {
 		return SearchResults{}, err
 	}
@@ -460,6 +422,9 @@ func runRankRows(rows []RankRow, err error, s Searcher, questions []Question) (S
 		ByGroup:  GroupBy(rows, func(r RankRow) string { return r.Group }),
 		ByStyle:  GroupBy(rows, func(r RankRow) string { return r.Style }),
 		RankOfID: make(map[string]int, len(questions)),
+	}
+	if len(rows) == len(questions) {
+		res.QuestionRanks = make([]QuestionRank, len(questions))
 	}
 	for i, q := range questions {
 		r := rows[i]
@@ -473,14 +438,34 @@ func runRankRows(rows []RankRow, err error, s Searcher, questions []Question) (S
 		res.Total.Hits5++
 		res.MeanMRR += MRR(r.Rank, 10)
 		res.RankOfID[q.ID] = r.Rank
+		res.QuestionRanks[i] = QuestionRank{ID: q.ID, Ranks: r.Rank}
 	}
 	res.Total.Total = len(questions)
-	// MRR@10 is the mean over the questions, not the sum (spec 03).
+	// MRR@10 is the mean over the questions, not the sum (spec 03). Every
+	// segment carries the mean over its questions too, never the sum.
 	if len(questions) > 0 {
 		res.MeanMRR /= float64(len(questions))
 		res.Total.MRRSum = res.MeanMRR
+		res.bySegmentMean()
 	}
 	return res, nil
+}
+
+// bySegmentMean turns the MRR of every group and style segment into the
+// mean over its questions (spec 03), the same rule as the total.
+func (res *SearchResults) bySegmentMean() {
+	for name, row := range res.ByGroup {
+		if row.Total > 0 {
+			row.MRRSum /= float64(row.Total)
+			res.ByGroup[name] = row
+		}
+	}
+	for name, row := range res.ByStyle {
+		if row.Total > 0 {
+			row.MRRSum /= float64(row.Total)
+			res.ByStyle[name] = row
+		}
+	}
 }
 
 // Comparison is the top 5 comparison of two searches over the same questions

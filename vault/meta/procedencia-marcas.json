@@ -42,6 +42,9 @@
     "98a2dac54b7c": "write-the-bench-code-finish-bench-as-des",
     "9dff920357ea": "build-the-embeddings-search-example-buil"
   },
+  "conocimiento/omitir-gemini-sin-allow-cloud.md": {
+    "36d0971cf837": "write-the-bench-code-finish-bench-as-des"
+  },
   "conocimiento/pitfall-juez-estado-esperado.md": {
     "3f5dcc627749": "write-the-bench-code-finish-bench-as-des"
   },
@@ -63,6 +66,9 @@
     "36dd80c31a1d": "02. Prefixes exactly as in spec 02",
     "507a915a3743": "build-the-embeddings-search-example-buil",
     "e648cdece2d9": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/report-atomico-final-c10.md": {
+    "182c34f41f40": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/text-prefixes.md": {
     "d89b32443828": "build-the-embeddings-search-example-buil"
