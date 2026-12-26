@@ -5,7 +5,8 @@
 // docs/specs/02-architecture.md:
 //
 //	search -model <gemma|gemini|fake> [-k N] "question"
-//	bench [-model <gemma|gemini|fake>]
+//	bench [-models gemma,gemini] [-latency] [-gemini-price 0.20]
+//	      [-data testdata] [-out results] [-allow-cloud]
 //
 // GEMINI_API_KEY is only read to call the API; its value never appears in
 // the output or the errors. Tests use the fake embedder and httptest only.
@@ -18,15 +19,18 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
-	"sort"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"gemma-gemini-embeddings-go/internal/embed"
 	"gemma-gemini-embeddings-go/internal/eval"
 )
 
-// Model identifiers accepted by the -model flag.
+// Model identifiers accepted by the -model and -models flags.
 const (
 	modelGemma  = "gemma"
 	modelGemini = "gemini"
@@ -39,11 +43,16 @@ const (
 	geminiModelTag = "gemini-embedding-2"
 )
 
+// benchDefaults are the default -data and -out of bench (specs 04 and 05).
 const (
-	corpusPath  = "testdata/corpus.jsonl"
-	queriesPath = "testdata/queries.jsonl"
-	resultsDir  = "results"
+	defaultDataDir     = "testdata"
+	defaultOutDir      = "results"
+	defaultGeminiPrice = 0.20
 )
+
+// fakeReportLead is the line every fake report starts with (spec 05): the
+// fake embedder measures noise, so its report says so first.
+const fakeReportLead = "Fake model: these figures measure nothing"
 
 // geminiKeyEnv is the environment variable holding the Gemini credential.
 // Only its presence is checked here; the value is never printed.
@@ -58,20 +67,21 @@ const defaultOllamaHost = "http://localhost:11434"
 var errMissingGeminiKey = errors.New(
 	"GEMINI_API_KEY is not set. Set it in your environment (for example: export GEMINI_API_KEY=...) and try again.")
 
-// doc is one line of testdata/corpus.jsonl.
+// doc is one line of corpus.jsonl.
 type doc struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Text  string `json:"text"`
 }
 
-// query is one line of testdata/queries.jsonl.
+// query is one line of queries.jsonl.
 type query struct {
 	ID       string `json:"id"`
 	Question string `json:"question"`
 	AnswerID string `json:"answer_id"`
 	Group    string `json:"group"`
 	Kind     string `json:"kind"`
+	Style    string `json:"style"`
 }
 
 // embedKind returns the prefix kind of the question: questions about code
@@ -81,6 +91,23 @@ func (q query) embedKind() embed.Kind {
 		return embed.CodeQuery
 	}
 	return embed.Query
+}
+
+// evalDoc is the document as the searches of internal/eval receive it.
+func (d doc) evalDoc() eval.Doc {
+	return eval.Doc{ID: d.ID, Title: d.Title, Text: d.Text}
+}
+
+// evalQuestion is the question as the searches of internal/eval receive it.
+func (q query) evalQuestion() eval.Question {
+	return eval.Question{
+		ID:       q.ID,
+		Text:     q.Question,
+		Kind:     q.embedKind(),
+		AnswerID: q.AnswerID,
+		Group:    q.Group,
+		Style:    q.Style,
+	}
 }
 
 // queryTexts returns what is sent to the model for each question. The English
@@ -93,22 +120,51 @@ func queryTexts(queries []query) []embed.Text {
 	return texts
 }
 
-// benchResult is the shape of results/results.json.
-type benchResult struct {
-	Model    string           `json:"model"`
-	Docs     int              `json:"docs"`
-	Queries  int              `json:"queries"`
-	HitsAt1  int              `json:"hits_at_1"`
-	HitsAt5  int              `json:"hits_at_5"`
-	MRRSum   float64          `json:"mrr_sum"`
-	PerGroup map[string]group `json:"per_group"`
+// benchOptions holds everything bench can fail on before calling a model:
+// the options are validated first (spec 05, "Options").
+type benchOptions struct {
+	models     []string
+	latency    bool
+	price      float64
+	dataDir    string
+	outDir     string
+	allowCloud bool
 }
 
-// group counts hits per question group, always as counts (spec 03).
-type group struct {
-	HitsAt1   int `json:"hits_at_1"`
-	HitsAt5   int `json:"hits_at_5"`
-	Questions int `json:"questions"`
+// parseBenchOptions parses the flags of bench and validates everything that
+// can fail without calling a model: the options, the data, the key and the
+// output folder (spec 05).
+func parseBenchOptions(args []string) (benchOptions, error) {
+	var o benchOptions
+	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
+	models := fs.String("models", modelGemma+","+modelGemini, "comma-separated list: gemma, gemini or fake")
+	fs.BoolVar(&o.latency, "latency", false, "also measure latency: one warm-up question, then every question one at a time, without cache")
+	fs.Float64Var(&o.price, "gemini-price", defaultGeminiPrice, "Gemini input price in dollars per million tokens")
+	fs.StringVar(&o.dataDir, "data", defaultDataDir, "folder with corpus.jsonl and queries.jsonl")
+	out := fs.String("out", "", "output folder for results.json and summary.md")
+	fs.BoolVar(&o.allowCloud, "allow-cloud", false, "allow sending texts to the Gemini API")
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	o.outDir = *out
+	o.models = parseModelList(*models)
+	return o, nil
+}
+
+// parseModelList splits a -models value into its trimmed, lowercased model
+// names, dropping empty entries; a malformed entry survives and is
+// rejected by the validation.
+func parseModelList(s string) []string {
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = modelName(p)
+		if p == "" {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func main() {
@@ -137,12 +193,12 @@ func main() {
 func usage(w *os.File) {
 	fmt.Fprint(w, `usage:
   go run . search -model <gemma|gemini|fake> [-k N] "question"
-  go run . bench [-model <gemma|gemini|fake>]
+  go run . bench [-models gemma,gemini] [-latency] [-gemini-price P] [-data DIR] [-out DIR] [-allow-cloud]
 
 models:
   gemma   EmbeddingGemma 2 through a local Ollama server
   gemini  Gemini Embedding 2 through the Gemini API (needs GEMINI_API_KEY)
-  fake    deterministic fake embedder, for tests and demos
+  fake    deterministic fake embedder, for tests and demos; only alone, needs -out
 `)
 }
 
@@ -163,7 +219,7 @@ func runSearch(args []string) error {
 	}
 	question := strings.Join(fs.Args(), " ")
 
-	docs, err := loadCorpus()
+	docs, err := loadCorpus(defaultDataDir)
 	if err != nil {
 		return err
 	}
@@ -185,114 +241,404 @@ func runSearch(args []string) error {
 	return nil
 }
 
-// runBench implements the bench subcommand: it measures the searcher over
-// every frozen question and writes results/results.json and
-// results/summary.md (spec 03). The default embedder is the fake one, so
-// bench needs neither credentials nor Ollama; -model selects the real
-// models.
+// runBench implements the bench subcommand of spec 05: BM25 always runs,
+// every model of -models runs at its measured sizes, the crossovers run only
+// with both real models, and the report is written at the end, and only if
+// everything went well.
 func runBench(args []string) error {
-	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
-	model := fs.String("model", modelFake, "embedding model: gemma, gemini or fake")
-	if err := fs.Parse(args); err != nil {
+	o, err := parseBenchOptions(args)
+	if err != nil {
 		return err
 	}
-	if modelName(*model) != modelFake && modelName(*model) != modelGemma && modelName(*model) != modelGemini {
-		return fmt.Errorf("unknown model %q; use gemma, gemini or fake", *model)
+	ctx := context.Background()
+
+	// Everything that can fail without calling a model is checked first
+	// (spec 05, "Options"): the options, the data, the key and the output
+	// folder.
+	customData := o.dataDir != defaultDataDir
+	if o.price < 0 {
+		return errors.New("-gemini-price must not be negative")
+	}
+	if len(o.models) == 0 {
+		return errors.New("-models is empty: use gemma, gemini or fake")
+	}
+	hasFake := false
+	var gemma, gemini embed.Embedder
+	for _, m := range o.models {
+		switch m {
+		case modelFake:
+			if len(o.models) > 1 {
+				return errors.New("fake cannot be combined with other models: use -models fake alone, with -out")
+			}
+			hasFake = true
+		case modelGemma:
+			if gemma == nil {
+				gemma, err = newEmbedder(modelGemma)
+				if err != nil {
+					return err
+				}
+			}
+		case modelGemini:
+			if gemini == nil {
+				if os.Getenv(geminiKeyEnv) == "" {
+					return errMissingGeminiKey
+				}
+				gemini, err = newEmbedder(modelGemini)
+				if err != nil {
+					return err
+				}
+			}
+		default:
+			return fmt.Errorf("unknown model %q; use gemma, gemini or fake", m)
+		}
+	}
+	if hasFake && o.outDir == "" {
+		return errors.New("-models fake needs -out: results/ only holds real measurements")
+	}
+	if customData && o.outDir == "" {
+		return errors.New("-data without -out is an error: a private result must not end up in the repo")
+	}
+	if o.outDir == "" {
+		o.outDir = defaultOutDir
 	}
 
-	docs, err := loadCorpus()
+	corpusPath := filepath.Join(o.dataDir, "corpus.jsonl")
+	queriesPath := filepath.Join(o.dataDir, "queries.jsonl")
+	docs, err := loadCorpus(o.dataDir)
 	if err != nil {
 		return err
 	}
-	queries, err := loadQueries()
-	if err != nil {
-		return err
-	}
-	emb, err := newEmbedder(modelName(*model))
+	queries, err := loadQueries(o.dataDir)
 	if err != nil {
 		return err
 	}
 
-	// The corpus is embedded as Documents and the queries as Questions;
-	// one Embed call over the whole batch, one vector per text in order.
-	texts := append(docsToTexts(docs), queryTexts(queries)...)
-	vectors, err := emb.Embed(context.Background(), texts)
-	if err != nil {
-		return fmt.Errorf("embedding batch: %w", explainError(emb, err))
+	// With -data, bench warns before sending anything to Gemini and only
+	// continues with -allow-cloud; without it, Gemini is skipped and the
+	// run measures BM25 and Gemma (spec 04, "Privacy").
+	if customData && gemini != nil && !o.allowCloud {
+		fmt.Fprintf(os.Stderr,
+			"about to send %d texts (%d documents and %d questions) to the Gemini API: continuing only with -allow-cloud.\nGemini was skipped: measuring BM25 and Gemma.\n",
+			len(docs)+len(queries), len(docs), len(queries))
+		gemini = nil
 	}
-	if len(vectors) != len(texts) {
-		return fmt.Errorf("embedder returned %d vectors for %d texts", len(vectors), len(texts))
-	}
-	docVecs := vectors[:len(docs)]
-	ids := docIDs(docs)
 
-	res := benchResult{
-		Model:    emb.Name(),
-		Docs:     len(docs),
-		Queries:  len(queries),
-		PerGroup: map[string]group{},
+	// The searches run in the order of spec 05, over a cache inside the
+	// output folder for another collection, and ".cache/" for testdata/.
+	cacheDir := ".cache"
+	if customData {
+		cacheDir = filepath.Join(o.outDir, ".cache")
 	}
-	for i, q := range queries {
-		r, err := eval.RankRankOfDoc(ids, docVecs, vectors[len(docs)+i], q.AnswerID)
+	searchers := eval.AllSearches(gemma, gemini)
+	if hasFake {
+		// The fake embedder has no measured sizes: the report is BM25 plus
+		// the fake searcher itself, and it starts with the warning that
+		// its figures measure nothing.
+		searchers = []eval.Searcher{eval.NewBM25(), fakeSearcher{}}
+	} else if gemini != nil {
+		// Wrap the embedding searchers with the Gemini embedder behind
+		// them, so the cost can read the tokens it reported. BM25 and the
+		// crossovers stay as they are.
+		wrapped := make([]eval.Searcher, len(searchers))
+		for i, s := range searchers {
+			if strings.HasPrefix(s.Name(), geminiModelTag+"-") {
+				wrapped[i] = embeddingSearcher{Searcher: s, emb: gemini}
+				continue
+			}
+			wrapped[i] = s
+		}
+		searchers = wrapped
+	}
+
+	var (
+		summaries []eval.Summary
+		results   = make(map[string]eval.SearchResults)
+		cost      eval.Summary
+		latency   *eval.LatencyInfo
+		report    = &eval.ReportDoc{}
+	)
+	// embBySearch maps each searcher to the embedder behind it, so an
+	// Ollama failure gets the A7 commands. Only the real models have an
+	// embedder here.
+	embBySearch := make(map[string]embed.Embedder)
+	for _, s := range searchers {
+		n := s.Name()
+		switch {
+		case n == gemmaModelTag || strings.HasPrefix(n, gemmaModelTag+"-"):
+			embBySearch[n] = gemma
+		case strings.HasPrefix(n, geminiModelTag+"-"):
+			embBySearch[n] = gemini
+		}
+	}
+	for _, s := range searchers {
+		s.SetCacheDir(cacheDir)
+		res, err := eval.RunSearcher(ctx, s, evalDocs(docs), evalQuestions(queries))
 		if err != nil {
-			return fmt.Errorf("ranking question %s: %w", q.ID, err)
+			return fmt.Errorf("running %s: %w", s.Name(), explainError(embBySearch[s.Name()], err))
 		}
-		g := res.PerGroup[q.Group]
-		g.Questions++
-		if r == 1 {
-			res.HitsAt1++
-			g.HitsAt1++
+		summaries = append(summaries, summaryOf(res, s, res.QuestionRanks))
+		report.Searches = summaries
+		results[s.Name()] = res
+		// The cost comes from the tokens the Gemini responses reported;
+		// the price is the one passed with -gemini-price. Never an estimate.
+		if es, ok := s.(embeddingSearcher); ok {
+			if ge, ok := es.Embedder().(*embed.GeminiEmbedder); ok {
+				cost = eval.Summary{InputTokens: ge.InputTokens(), InputUSDPerMillion: o.price}
+			}
 		}
-		if r > 0 && r <= 5 {
-			res.HitsAt5++
-			g.HitsAt5++
+	}
+	// The fake searcher's summary carries the report's opening warning:
+	// its figures measure nothing (spec 05, "Options").
+	if hasFake && len(summaries) > 0 {
+		summaries[len(summaries)-1].Searcher = fakeReportLead
+	}
+	// The latency pass, when asked: for each model at full size, one
+	// warm-up question that never counts, then every question one at a
+	// time, without cache (spec 05, "Latency").
+	if o.latency && (gemma != nil || gemini != nil) {
+		for _, e := range []embed.Embedder{gemma, gemini} {
+			if e == nil {
+				continue
+			}
+			samples, err := latencyPass(ctx, e, queries)
+			if err != nil {
+				return fmt.Errorf("latency of %s: %w", e.Name(), err)
+			}
+			median, p95 := eval.LatencyStats(samples)
+			if latency == nil {
+				latency = &eval.LatencyInfo{Measured: true}
+			}
+			latency.MedianMs, latency.P95Ms = median, p95
+			latency.Samples = len(samples)
+			for i := range summaries {
+				if strings.HasPrefix(summaries[i].Searcher, e.Name()+"-") {
+					summaries[i].Median, summaries[i].P95 = median, p95
+				}
+			}
 		}
-		if r > 0 && r <= 10 {
-			res.MRRSum += 1 / float64(r)
-		}
-		res.PerGroup[q.Group] = g
 	}
 
-	if err := writeResults(res); err != nil {
+	// The comparisons of spec 05 ("Metrics and report"): each full-size
+	// model against BM25, gemma-768 against gemini-3072 and gemma-768
+	// against gemini-768. The verdicts come from Compare, which invokes
+	// CompareSearchers' rule.
+	var comparisons []eval.Comparison
+	comparePair := func(first, second string) {
+		a, okA := results[first]
+		b, okB := results[second]
+		if okA && okB {
+			comparisons = append(comparisons, eval.Compare(a, b))
+		}
+	}
+	if _, ok := results["bm25"]; ok {
+		for name := range results {
+			if strings.HasPrefix(name, gemmaModelTag+"-768") {
+				comparePair(name, "bm25")
+			}
+		}
+	}
+	comparePair(gemmaModelTag+"-768", geminiModelTag+"-3072")
+	comparePair(gemmaModelTag+"-768", geminiModelTag+"-768")
+
+	// The crossover verdict: each cross against the worse of the two
+	// models run alone at 768, with the rule of 3 (spec 03).
+	var crossover eval.CrossoverResult
+	g768, hasG := results[gemmaModelTag+"-768"]
+	gm3072, hasM := results[geminiModelTag+"-3072"]
+	if hasG && hasM {
+		worse := g768
+		if gm3072.Hits5 < worse.Hits5 {
+			worse = gm3072
+		}
+		var cross eval.SearchResults
+		for name, r := range results {
+			if strings.HasPrefix(name, "index-") {
+				cross = r
+				break
+			}
+		}
+		if cross.Name != "" {
+			crossover = eval.CompareCrossover(cross.Name, cross, worse)
+		}
+	}
+
+	// The run metadata: date, commit, Go version, operating system,
+	// processor, Ollama version and model digest (only when a local model
+	// is measured), Gemini model and the SHA-256 of the data.
+	corpusData, err := os.ReadFile(corpusPath)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("wrote %s/results.json and %s/summary.md\n", resultsDir, resultsDir)
+	queriesData, err := os.ReadFile(queriesPath)
+	if err != nil {
+		return err
+	}
+	run := eval.DefaultRunInfo(gitCommit(), corpusData, queriesData, "")
+	if gemini != nil {
+		run.GeminiModel = geminiModelTag
+	}
+	if gemma != nil {
+		if v, digest, err := ollamaVersionAndDigest(); err == nil {
+			run.OllamaVersion, run.ModelDigest = v, digest
+		}
+	}
+
+	report.Comparisons = comparisons
+	report.Crossover = crossover
+
+	eval.SetRun(&run, report, latency, cost)
+	defer eval.SetRun(nil, nil, nil, eval.Summary{})
+
+	// The report is written at the end, and only if everything went well
+	// (spec 05): a failed run never reaches here, so earlier results stay
+	// as they were. WriteReport writes results.json and summary.md through
+	// temporary files and renames, atomically.
+	_, err = writeBenchReport(o.outDir, summaries, report)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s/results.json and %s/summary.md\n", o.outDir, o.outDir)
 	return nil
 }
 
-func writeResults(res benchResult) error {
-	data, err := json.MarshalIndent(res, "", "  ")
+// latencyPass measures one model at full size: one warm-up question that is
+// never counted, then every question one at a time, straight to the
+// embedder and without cache (spec 05, "Latency", criterion C12). It
+// returns one duration in milliseconds per question.
+func latencyPass(ctx context.Context, e embed.Embedder, queries []query) ([]float64, error) {
+	if len(queries) == 0 {
+		return nil, errors.New("no questions to measure")
+	}
+	warm := queries[0]
+	warmText := embed.Text{ID: warm.ID, Body: warm.Question, Kind: warm.embedKind()}
+	if _, err := e.Embed(ctx, []embed.Text{warmText}); err != nil {
+		return nil, err // the warm-up is not part of the sample
+	}
+	samples := make([]float64, len(queries))
+	for i, q := range queries {
+		text := embed.Text{ID: q.ID, Body: q.Question, Kind: q.embedKind()}
+		start := time.Now()
+		if _, err := e.Embed(ctx, []embed.Text{text}); err != nil {
+			return nil, err
+		}
+		samples[i] = float64(time.Since(start).Microseconds()) / 1000
+	}
+	return samples, nil
+}
+
+// summaryOf turns the results of one searcher into the report's summary of
+// it: hits always as counts, MRR@10 as the mean over the questions and one
+// identifier-plus-rank entry per question, never the question's text.
+func summaryOf(res eval.SearchResults, s eval.Searcher, questions []eval.QuestionRank) eval.Summary {
+	return eval.Summary{
+		Searcher:  s.Name(),
+		Total:     res.Total,
+		ByGroup:   res.ByGroup,
+		ByStyle:   res.ByStyle,
+		Dim:       fullDimOfSearcher(s),
+		Questions: questions,
+	}
+}
+
+// fullDimOfSearcher returns the vector dimension of a searcher, from its
+// reported size in bytes in float32; BM25 has no vectors and reports 0.
+func fullDimOfSearcher(s eval.Searcher) int {
+	return s.SizeBytes() / 4
+}
+
+// writeBenchReport writes results.json and summary.md under outDir. The
+// searcher that leads the report is the first search of the document
+// (BM25), or the fake searcher in a fake-only run, so its report starts
+// with the warning that its figures measure nothing.
+func writeBenchReport(outDir string, summaries []eval.Summary, report *eval.ReportDoc) (string, error) {
+	if len(summaries) == 0 {
+		return "", errors.New("bench produced no summary")
+	}
+	lead := summaries[0]
+	for _, s := range summaries {
+		if s.Searcher == fakeReportLead {
+			lead = s
+			break
+		}
+	}
+	return eval.WriteReport(outDir, lead)
+}
+
+// fakeSearcher is the fake embedder as a searcher of the benchmark: its
+// vectors have no measured sizes, so it only ever appears in a fake-only
+// run, whose report says it measures nothing (spec 05, "Options").
+type fakeSearcher struct{ embed.Fake }
+
+func (fakeSearcher) Name() string { return modelFake }
+
+func (fakeSearcher) SizeBytes() int { return eval.SizeBytes(32) }
+
+func (fakeSearcher) SetCacheDir(string) {}
+
+func (fakeSearcher) Ranks(ctx context.Context, docs []eval.Doc, questions []eval.Question) ([]eval.RankRow, error) {
+	docTexts := make([]embed.Text, len(docs))
+	for i, d := range docs {
+		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
+	}
+	docVecs, err := embed.Fake{}.Embed(ctx, docTexts)
 	if err != nil {
-		return fmt.Errorf("marshalling results: %w", err)
+		return nil, err
 	}
-	if err := os.MkdirAll(resultsDir, 0o755); err != nil {
-		return fmt.Errorf("creating %s/: %w", resultsDir, err)
+	qTexts := make([]embed.Text, len(questions))
+	for i, q := range questions {
+		qTexts[i] = embed.Text{ID: q.ID, Body: q.Text, Kind: q.Kind}
 	}
-	if err := os.WriteFile(resultsDir+"/results.json", append(data, '\n'), 0o644); err != nil {
-		return fmt.Errorf("writing results.json: %w", err)
+	qVecs, err := embed.Fake{}.Embed(ctx, qTexts)
+	if err != nil {
+		return nil, err
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "# Benchmark summary\n\n")
-	fmt.Fprintf(&sb, "Model: %s\n\n", res.Model)
-	fmt.Fprintf(&sb, "- Documents: %d\n", res.Docs)
-	fmt.Fprintf(&sb, "- Questions: %d\n", res.Queries)
-	fmt.Fprintf(&sb, "- Hits at 1: %d\n", res.HitsAt1)
-	fmt.Fprintf(&sb, "- Hits at 5: %d\n", res.HitsAt5)
-	fmt.Fprintf(&sb, "- MRR sum: %.4f\n\n", res.MRRSum)
-	fmt.Fprintf(&sb, "| Group | Hits@1 | Hits@5 | Questions |\n|---|---|---|---|\n")
-	groups := make([]string, 0, len(res.PerGroup))
-	for g := range res.PerGroup {
-		groups = append(groups, g)
+	ids := docIDsOfEval(docs)
+	rows := make([]eval.RankRow, len(questions))
+	for i, q := range questions {
+		r, err := eval.RankRankOfDoc(ids, docVecs, qVecs[i], q.AnswerID)
+		if err != nil {
+			return nil, fmt.Errorf("ranking question %s: %w", q.ID, err)
+		}
+		rows[i] = eval.RankRow{Group: q.Group, Style: q.Style, Rank: r}
 	}
-	sort.Strings(groups)
-	for _, g := range groups {
-		c := res.PerGroup[g]
-		fmt.Fprintf(&sb, "| %s | %d | %d | %d |\n", g, c.HitsAt1, c.HitsAt5, c.Questions)
+	return rows, nil
+}
+
+// embeddingSearcher wraps an eval embedding searcher with the embedder
+// behind it, so the run can read the tokens the Gemini responses reported
+// for the cost (spec 05, "Metrics and report").
+type embeddingSearcher struct {
+	eval.Searcher
+	emb embed.Embedder
+}
+
+// Embedder returns the embedder this searcher measures.
+func (s embeddingSearcher) Embedder() embed.Embedder { return s.emb }
+
+// evalDocs and evalQuestions convert the loaded data for the searches.
+func evalDocs(docs []doc) []eval.Doc {
+	out := make([]eval.Doc, len(docs))
+	for i, d := range docs {
+		out[i] = d.evalDoc()
 	}
-	if err := os.WriteFile(resultsDir+"/summary.md", []byte(sb.String()), 0o644); err != nil {
-		return fmt.Errorf("writing summary.md: %w", err)
+	return out
+}
+
+func evalQuestions(queries []query) []eval.Question {
+	out := make([]eval.Question, len(queries))
+	for i, q := range queries {
+		out[i] = q.evalQuestion()
 	}
-	return nil
+	return out
+}
+
+// docIDsOfEval returns the identifiers of eval docs, in order.
+func docIDsOfEval(docs []eval.Doc) []string {
+	ids := make([]string, len(docs))
+	for i, d := range docs {
+		ids[i] = d.ID
+	}
+	return ids
 }
 
 // newEmbedder builds the embedder for a model name, with the actionable
@@ -318,7 +664,7 @@ func newEmbedder(model string) (embed.Embedder, error) {
 	}
 }
 
-// modelName normalizes the -model flag value.
+// modelName normalizes a model flag value.
 func modelName(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
 
 // embedDocsAndQuery embeds the documents and the question in one batch and
@@ -390,10 +736,12 @@ func docsToTexts(docs []doc) []embed.Text {
 	return texts
 }
 
-func loadCorpus() ([]doc, error) {
-	f, err := os.Open(corpusPath)
+// loadCorpus reads corpus.jsonl under dataDir.
+func loadCorpus(dataDir string) ([]doc, error) {
+	p := filepath.Join(dataDir, "corpus.jsonl")
+	f, err := os.Open(p)
 	if err != nil {
-		return nil, fmt.Errorf("opening %s: %w (run from the repository root)", corpusPath, err)
+		return nil, fmt.Errorf("opening %s: %w (run from the repository root, or give -data)", p, err)
 	}
 	defer f.Close()
 	var docs []doc
@@ -401,20 +749,22 @@ func loadCorpus() ([]doc, error) {
 	for dec.More() {
 		var d doc
 		if err := dec.Decode(&d); err != nil {
-			return nil, fmt.Errorf("decoding %s: %w", corpusPath, err)
+			return nil, fmt.Errorf("decoding %s: %w", p, err)
 		}
 		docs = append(docs, d)
 	}
 	if len(docs) == 0 {
-		return nil, fmt.Errorf("%s is empty", corpusPath)
+		return nil, fmt.Errorf("%s is empty", p)
 	}
 	return docs, nil
 }
 
-func loadQueries() ([]query, error) {
-	f, err := os.Open(queriesPath)
+// loadQueries reads queries.jsonl under dataDir.
+func loadQueries(dataDir string) ([]query, error) {
+	p := filepath.Join(dataDir, "queries.jsonl")
+	f, err := os.Open(p)
 	if err != nil {
-		return nil, fmt.Errorf("opening %s: %w (run from the repository root)", queriesPath, err)
+		return nil, fmt.Errorf("opening %s: %w (run from the repository root, or give -data)", p, err)
 	}
 	defer f.Close()
 	var queries []query
@@ -422,12 +772,50 @@ func loadQueries() ([]query, error) {
 	for dec.More() {
 		var q query
 		if err := dec.Decode(&q); err != nil {
-			return nil, fmt.Errorf("decoding %s: %w", queriesPath, err)
+			return nil, fmt.Errorf("decoding %s: %w", p, err)
 		}
 		queries = append(queries, q)
 	}
 	if len(queries) == 0 {
-		return nil, fmt.Errorf("%s is empty", queriesPath)
+		return nil, fmt.Errorf("%s is empty", p)
 	}
 	return queries, nil
+}
+
+// gitCommit returns the current commit hash, or "unknown" when the command
+// is not available.
+func gitCommit() string {
+	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "unknown"
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// ollamaVersionAndDigest asks the local Ollama server for its version and
+// the model's digest, only when a local model is measured. An unreachable
+// server is not an error: the report then simply omits both fields.
+func ollamaVersionAndDigest() (version, digest string, err error) {
+	host := os.Getenv("OLLAMA_HOST")
+	if host == "" {
+		host = defaultOllamaHost
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(host + "/api/version")
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	var v struct{ Version string }
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		return "", "", err
+	}
+	resp2, err := client.Post(host+"/api/show", "application/json", strings.NewReader(`{"model":"`+gemmaModelTag+`"}`))
+	if err != nil {
+		return v.Version, "", nil
+	}
+	defer resp2.Body.Close()
+	var s struct{ Descriptor string }
+	json.NewDecoder(resp2.Body).Decode(&s)
+	return v.Version, s.Descriptor, nil
 }

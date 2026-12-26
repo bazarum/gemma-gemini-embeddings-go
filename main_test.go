@@ -154,39 +154,199 @@ func TestSearchGeminiMissingKey(t *testing.T) {
 	}
 }
 
-// TestBenchWritesResults checks the happy path of bench: with the fake
-// embedder and testdata/, it writes results/results.json and
-// results/summary.md.
+// TestBenchWritesResults checks the happy path of bench with the fake
+// model: fake needs -out, and the run writes results.json and summary.md
+// under it, starting with the line that the figures measure nothing.
 func TestBenchWritesResults(t *testing.T) {
 	dir := newModuleWithMain(t)
-	out, exit := runDemo(t, dir, "bench")
+	outDir := filepath.Join(dir, "fake-results")
+	out, exit := runDemo(t, dir, "bench", "-models", "fake", "-out", outDir)
 	if exit != 0 {
 		t.Fatalf("exit = %d, want 0; output:\n%s", exit, out)
 	}
-	if !strings.Contains(out, "wrote results/results.json and results/summary.md") {
+	if !strings.Contains(out, "wrote "+filepath.Join(outDir, "results.json")+" and "+filepath.Join(outDir, "summary.md")) {
 		t.Errorf("output = %q, want the wrote line", out)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "results", "results.json"))
+	data, err := os.ReadFile(filepath.Join(outDir, "results.json"))
 	if err != nil {
 		t.Fatalf("reading results.json: %v", err)
 	}
-	var res benchResult
+	var res map[string]any
 	if err := json.Unmarshal(data, &res); err != nil {
 		t.Fatalf("decoding results.json: %v", err)
 	}
-	if res.Model != "fake" || res.Docs == 0 || res.Queries == 0 {
-		t.Errorf("results.json = %+v, want model fake with docs and queries", res)
+	for _, key := range []string{"run", "searches", "comparisons", "crossover", "latency"} {
+		if _, ok := res[key]; !ok {
+			t.Errorf("results.json has no %q", key)
+		}
 	}
-	if res.HitsAt1 < 0 || res.HitsAt5 < res.HitsAt1 {
-		t.Errorf("hits inconsistent: %+v", res)
+	searches, _ := res["searches"].([]any)
+	if len(searches) < 2 {
+		t.Errorf("the fake run has %d searches, want BM25 and the fake searcher", len(searches))
 	}
-	summary, err := os.ReadFile(filepath.Join(dir, "results", "summary.md"))
+	names := map[string]bool{}
+	for _, raw := range searches {
+		entry, _ := raw.(map[string]any)
+		if entry == nil {
+			continue
+		}
+		n, _ := entry["searcher"].(string)
+		names[n] = true
+		for _, raw2 := range mustList(entry["questions"]) {
+			q, _ := raw2.(map[string]any)
+			if q == nil {
+				continue
+			}
+			if _, ok := q["id"]; !ok {
+				t.Errorf("search %s: a question entry has no id", n)
+			}
+			if _, ok := q["ranks"]; !ok {
+				t.Errorf("search %s: a question entry has no ranks", n)
+			}
+		}
+	}
+	if !names[fakeReportLead] || !names["bm25"] {
+		t.Errorf("the fake run's searches are %v, want bm25 and the fake report lead", names)
+	}
+	summary, err := os.ReadFile(filepath.Join(outDir, "summary.md"))
 	if err != nil {
 		t.Fatalf("reading summary.md: %v", err)
 	}
-	if !strings.Contains(string(summary), "Model: fake") {
-		t.Errorf("summary.md does not mention the model:\n%s", summary)
+	if !strings.HasPrefix(string(summary), "# Fake model: these figures measure nothing") {
+		t.Errorf("the fake report does not start with the warning:\n%s", summary)
 	}
+}
+
+// TestBenchFakeNeedsOut covers criterion C9: -models fake without -out is
+// an error, and nothing is written.
+func TestBenchFakeNeedsOut(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "bench", "-models", "fake")
+	if exit == 0 {
+		t.Fatalf("exit = 0, want non-zero; output:\n%s", out)
+	}
+	if !strings.Contains(out, "-out") {
+		t.Errorf("output does not ask for -out:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "results")); err == nil {
+		t.Error("the fake run wrote into the repo's results/: results/ only holds real measurements")
+	}
+}
+
+// TestBenchFakeAlone covers the option rule: fake cannot be combined with
+// other models.
+func TestBenchFakeAlone(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "bench", "-models", "fake,gemma", "-out", filepath.Join(dir, "o"))
+	if exit == 0 {
+		t.Fatalf("exit = 0, want non-zero; output:\n%s", out)
+	}
+	if !strings.Contains(out, "fake cannot be combined") {
+		t.Errorf("output = %q, want the combination error", out)
+	}
+}
+
+// TestBenchUnknownModel checks that an unknown model name fails with the
+// actionable message.
+func TestBenchUnknownModel(t *testing.T) {
+	dir := newModuleWithMain(t)
+	out, exit := runDemo(t, dir, "bench", "-models", "nope", "-out", filepath.Join(dir, "o"))
+	if exit == 0 {
+		t.Fatalf("exit = 0, want non-zero; output:\n%s", out)
+	}
+	if !strings.Contains(out, "unknown model") {
+		t.Errorf("output = %q, want unknown model", out)
+	}
+}
+
+// TestBenchFailedRunKeepsEarlierResultsC10 covers criterion C10 at the
+// program level: when a run fails (here: no Ollama, so Gemma fails halfway),
+// an earlier completed report is exactly as it was.
+func TestBenchFailedRunKeepsEarlierResultsC10(t *testing.T) {
+	dir := newModuleWithMain(t)
+	outDir := filepath.Join(dir, "results")
+
+	// A completed fake run writes its report.
+	if out, exit := runDemo(t, dir, "bench", "-models", "fake", "-out", outDir); exit != 0 {
+		t.Fatalf("first run: exit = %d; output:\n%s", exit, out)
+	}
+	jsonBefore := mustRead(t, filepath.Join(outDir, "results.json"))
+	mdBefore := mustRead(t, filepath.Join(outDir, "summary.md"))
+
+	// A run that fails: Gemma against a stopped Ollama server.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := srv.URL
+	srv.Close()
+	cmd := exec.Command(filepath.Join(dir, "demo"), "bench", "-models", "gemma", "-out", outDir)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "OLLAMA_HOST="+addr, "GEMINI_API_KEY=", "PATH="+os.Getenv("PATH"))
+	if err := cmd.Run(); err == nil {
+		t.Fatal("the failing run ended without error")
+	}
+
+	// The failed run changed nothing: the earlier files are as they were.
+	if got := string(mustRead(t, filepath.Join(outDir, "results.json"))); got != string(jsonBefore) {
+		t.Error("the failed run changed the earlier results.json")
+	}
+	if got := string(mustRead(t, filepath.Join(outDir, "summary.md"))); got != string(mdBefore) {
+		t.Error("the failed run changed the earlier summary.md")
+	}
+}
+
+// TestBenchGemmaNoKeyC6 covers criterion C6 at the program level:
+// -models gemma needs no GEMINI_API_KEY (runDemo clears it), and with one
+// model there is no crossover in the report.
+func TestBenchGemmaNoKeyC6(t *testing.T) {
+	dir := newModuleWithMain(t)
+	outDir := filepath.Join(dir, "gemma-results")
+	out, exit := runDemo(t, dir, "bench", "-models", "gemma", "-out", outDir)
+	if exit == 0 {
+		t.Fatalf("exit = 0, want non-zero without Ollama; output:\n%s", out)
+	}
+	// The failure is the Ollama one, never the key: the gemma searcher is
+	// built with no credential at all.
+	if strings.Contains(out, "GEMINI_API_KEY is not set") {
+		t.Errorf("-models gemma asked for the Gemini key:\n%s", out)
+	}
+	if !strings.Contains(out, "ollama serve") {
+		t.Errorf("the error does not say how to start Ollama:\n%s", out)
+	}
+}
+
+// TestBenchGemmaReportNoCrossover checks that a single-model run reports no
+// crossover (criterion C6): the report's crossover section stays empty.
+func TestBenchGemmaReportNoCrossover(t *testing.T) {
+	report := &eval.ReportDoc{
+		Searches: []eval.Summary{{Searcher: "bm25", Total: eval.SummaryRow{Total: 3}}},
+	}
+	dir := t.TempDir()
+	eval.SetRun(&eval.RunInfo{Date: "d"}, report, nil, eval.Summary{})
+	defer eval.SetRun(nil, nil, nil, eval.Summary{})
+	if _, err := eval.WriteReport(dir, report.Searches[0]); err != nil {
+		t.Fatalf("WriteReport: %v", err)
+	}
+	data := mustRead(t, filepath.Join(dir, "results.json"))
+	var parsed map[string]any
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	cv, ok := parsed["crossover"].(map[string]any)
+	if !ok {
+		t.Fatalf("results.json has no crossover object: %s", data)
+	}
+	if name, _ := cv["name"].(string); name != "" {
+		t.Errorf("a single-model run reports a crossover %q", name)
+	}
+}
+
+// mustRead reads a file or fails the test.
+func mustRead(t *testing.T, p string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("reading %s: %v", p, err)
+	}
+	return data
 }
 
 // TestUnknownSubcommand checks that an unknown subcommand exits non-zero.
@@ -360,7 +520,7 @@ func TestRankRankOfDoc(t *testing.T) {
 // TestQueryTexts checks that questions about code use their own prefix and
 // that no translation reaches the model.
 func TestQueryTexts(t *testing.T) {
-	data, err := os.ReadFile(queriesPath)
+	data, err := os.ReadFile(filepath.Join(defaultDataDir, "queries.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +535,7 @@ func TestQueryTexts(t *testing.T) {
 			translations = append(translations, row.Translation)
 		}
 	}
-	queries, err := loadQueries()
+	queries, err := loadQueries(defaultDataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,6 +562,7 @@ func TestQueryTexts(t *testing.T) {
 
 // TestOllamaErrorsSayWhatToRun checks criterion A7 in both subcommands.
 func TestOllamaErrorsSayWhatToRun(t *testing.T) {
+	tmp := t.TempDir()
 	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"error":"model \"x\" not found, try pulling it first"}`)
@@ -418,7 +579,7 @@ func TestOllamaErrorsSayWhatToRun(t *testing.T) {
 			t.Setenv("OLLAMA_HOST", tc.host)
 			for sub, err := range map[string]error{
 				"search": runSearch([]string{"-model", "gemma", "hello"}),
-				"bench":  runBench([]string{"-model", "gemma"}),
+				"bench":  runBench([]string{"-models", "gemma", "-out", filepath.Join(tmp, "o")}),
 			} {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("%s: error %v does not say %q", sub, err, tc.want)
@@ -426,4 +587,10 @@ func TestOllamaErrorsSayWhatToRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mustList asserts v is a []any; tests use it to walk the report.
+func mustList(v any) []any {
+	l, _ := v.([]any)
+	return l
 }

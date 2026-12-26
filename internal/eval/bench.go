@@ -81,6 +81,11 @@ type SearchResults struct {
 	Hits1    int
 	Hits5    int
 	RankOfID map[string]int // question id -> rank of its answer
+
+	// QuestionRanks holds one entry per question, in question order:
+	// its identifier and its rank. The report shows them per search;
+	// never the question's text (spec 05).
+	QuestionRanks []QuestionRank
 }
 
 // embedder embeds with one model at one size. All sizes of one model share
@@ -266,6 +271,25 @@ func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) 
 	return rankRows(docs, questions, docVecs, qVecs)
 }
 
+// LatencyRanks asks the embedder for the questions and returns one row per
+// question, the cache never read or written: the latency pass of spec 05
+// asks every question one at a time, straight to the embedder (criterion
+// C12). Only the ask is measured here; no ranking is produced.
+func (m *embedder) LatencyRanks(ctx context.Context, questions []Question) ([]RankRow, error) {
+	qTexts := make([]embed.Text, len(questions))
+	for i, q := range questions {
+		qTexts[i] = embed.Text{ID: q.ID, Body: q.Text, Kind: q.Kind}
+	}
+	if _, err := m.e.Embed(ctx, qTexts); err != nil {
+		return nil, err
+	}
+	rows := make([]RankRow, len(questions))
+	for i, q := range questions {
+		rows[i] = RankRow{Group: q.Group, Style: q.Style}
+	}
+	return rows, nil
+}
+
 // truncateAll truncates every vector to n dimensions with vector.Truncate,
 // which re-normalizes each one to unit length (criterion C4).
 func truncateAll(vecs [][]float32, n int) [][]float32 {
@@ -295,8 +319,9 @@ func rankRows(docs []Doc, questions []Question, docVecs, qVecs [][]float32) ([]R
 }
 
 // RunSearcher runs one searcher over the questions and returns its results:
-// hits always as counts, the MRR@10 mean over the questions and the rank of
-// each question for the comparisons.
+// hits always as counts, the MRR@10 mean over the questions, the rank of
+// each question for the comparisons and one identifier-plus-rank entry per
+// question for the report.
 func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Question) (SearchResults, error) {
 	rows, err := s.Ranks(ctx, docs, questions)
 	if err != nil {
@@ -311,6 +336,9 @@ func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Questi
 		ByStyle:  GroupBy(rows, func(r RankRow) string { return r.Style }),
 		RankOfID: make(map[string]int, len(questions)),
 	}
+	if len(rows) == len(questions) {
+		res.QuestionRanks = make([]QuestionRank, len(questions))
+	}
 	for i, q := range questions {
 		r := rows[i]
 		if Hit(r.Rank, 1) {
@@ -323,14 +351,34 @@ func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Questi
 		res.Total.Hits5++
 		res.MeanMRR += MRR(r.Rank, 10)
 		res.RankOfID[q.ID] = r.Rank
+		res.QuestionRanks[i] = QuestionRank{ID: q.ID, Ranks: r.Rank}
 	}
 	res.Total.Total = len(questions)
-	// MRR@10 is the mean over the questions, not the sum (spec 03).
+	// MRR@10 is the mean over the questions, not the sum (spec 03). Every
+	// segment carries the mean over its questions too, never the sum.
 	if len(questions) > 0 {
 		res.MeanMRR /= float64(len(questions))
 		res.Total.MRRSum = res.MeanMRR
+		res.bySegmentMean()
 	}
 	return res, nil
+}
+
+// bySegmentMean turns the MRR of every group and style segment into the
+// mean over its questions (spec 03), the same rule as the total.
+func (res *SearchResults) bySegmentMean() {
+	for name, row := range res.ByGroup {
+		if row.Total > 0 {
+			row.MRRSum /= float64(row.Total)
+			res.ByGroup[name] = row
+		}
+	}
+	for name, row := range res.ByStyle {
+		if row.Total > 0 {
+			row.MRRSum /= float64(row.Total)
+			res.ByStyle[name] = row
+		}
+	}
 }
 
 // Comparison is the top 5 comparison of two searches over the same questions
