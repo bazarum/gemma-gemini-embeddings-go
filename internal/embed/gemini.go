@@ -127,17 +127,17 @@ func NewGeminiEmbedderFromClient(client *genai.Client) *GeminiEmbedder {
 func (e *GeminiEmbedder) Name() string { return geminiModel }
 
 // Embed returns one vector of geminiOutDims (3,072) dimensions per text, in
-// the same order and without truncation (spec 05, "Searches"): code that
-// needs fewer dimensions calls vector.Truncate. The texts travel in batches
-// of at most geminiBatchLimit, each batch in its own request; the vectors
-// of a batch keep the order of its texts. Each text is sent as the single
-// Part of its own Content, with the prefix from the "Prefixes" section: the
-// task goes in the prefix, never as a task-type field of the request. A
-// failed batch raises an error naming the batch and the IDs of its texts,
-// never their content. 429 and 5xx responses get a single retry with a
-// wait; if it fails again the error is returned. The input tokens of every
-// batch are accumulated from usageMetadata; when the responses do not
-// report them the count stays 0.
+// the same order, exactly as the API sent it, without truncation (spec 05,
+// "Searches"): code that needs fewer dimensions calls vector.Truncate. The
+// texts travel in batches of at most geminiBatchLimit, each batch in its
+// own request; the vectors of a batch keep the order of its texts. Each
+// text is sent as the single Part of its own Content, with the prefix from
+// the "Prefixes" section: the task goes in the prefix, never as a task-type
+// field of the request. A failed batch raises an error naming the batch and
+// the IDs of its texts, never their content. 429 and 5xx responses get a
+// single retry with a wait; if it fails again the error is returned. The
+// input tokens of every batch are accumulated from usageMetadata; when the
+// responses do not report them the count stays 0.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 	if e.cacheDir != "" {
 		return embedCachedBatches(ctx, e, texts, e.cacheDir, geminiBatchLimit)

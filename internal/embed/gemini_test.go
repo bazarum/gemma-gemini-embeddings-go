@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"google.golang.org/genai"
+
+	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // All tests in this file run against a fake server (httptest): no network,
@@ -102,15 +104,12 @@ func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
 	return vectors
 }
 
-// TestEmbedReturnsFull3072 checks that a 3.072-position vector comes back
-// exactly as the server sent it (spec 05, "Searches": GeminiEmbedder
-// returns the 3,072 dimensions, no local truncation; code that needs fewer
-// calls vector.Truncate). The fake server was asked for exactly 3.072
-// dimensions in every request entry.
-func TestEmbedReturnsFull3072(t *testing.T) {
-	const requests = 3
-	full := validVector(3072)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// new3072RequestServer serves a fake server that checks every request
+// entry asks for outputDimensionality 3,072 and answers each request with
+// `requests` embeddings equal to full.
+func new3072RequestServer(t *testing.T, requests int, full []float32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decoding request body: %v", err)
@@ -128,22 +127,57 @@ func TestEmbedReturnsFull3072(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(batchResponse(full, requests))
 	}))
+}
+
+// TestEmbedReturnsFull3072Vectors checks that Embed returns the 3,072-
+// position vector the API sent, unchanged: no local cut to 768 happens
+// inside the client. The fake server was asked for exactly 3,072
+// dimensions in every request entry.
+func TestEmbedReturnsFull3072Vectors(t *testing.T) {
+	const requests = 3
+	full := validVector(3072)
+	srv := new3072RequestServer(t, requests, full)
 	defer srv.Close()
 
 	e := newGeminiTestEmbedder(t, srv)
-	texts := testTexts(requests)
-	vectors := embedAndApply(t, e, texts)
+	vectors := embedAndApply(t, e, testTexts(requests))
 	if len(vectors) != requests {
 		t.Fatalf("got %d vectors, want %d", len(vectors), requests)
 	}
 	for i, got := range vectors {
 		if len(got) != 3072 {
-			t.Fatalf("vector %d: len = %d, want the full 3072 dimensions", i, len(got))
+			t.Fatalf("vector %d: len = %d, want 3072 (the full vector comes back unchanged)", i, len(got))
 		}
-		for j := range full {
+		for j := range got {
 			if got[j] != full[j] {
-				t.Fatalf("vector %d: position %d = %g, want %g (the full vector, in order)", i, j, got[j], full[j])
+				t.Fatalf("vector %d: position %d = %g, want %g (unchanged, in order)", i, j, got[j], full[j])
 			}
+		}
+	}
+}
+
+// TestEmbedTruncatedVariantIsUnitLength covers criterion C4: callers
+// that need fewer dimensions truncate the returned vector with
+// vector.Truncate, and the truncated vector has norm 1 within 1e-6.
+func TestEmbedTruncatedVariantIsUnitLength(t *testing.T) {
+	const requests = 3
+	full := validVector(3072)
+	srv := new3072RequestServer(t, requests, full)
+	defer srv.Close()
+
+	e := newGeminiTestEmbedder(t, srv)
+	vectors := embedAndApply(t, e, testTexts(requests))
+	for i, got := range vectors {
+		trunc := vector.Truncate(got, 768)
+		if len(trunc) != 768 {
+			t.Fatalf("vector %d: truncated len = %d, want 768", i, len(trunc))
+		}
+		var sum float64
+		for _, x := range trunc {
+			sum += float64(x) * float64(x)
+		}
+		if d := math.Abs(sum - 1); d > 1e-6 {
+			t.Fatalf("vector %d: truncated vector has norm 1 within 1e-6 (sum of squares = %g)", i, sum)
 		}
 	}
 }
