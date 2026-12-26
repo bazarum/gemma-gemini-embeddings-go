@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // BM25 parameters (classic Okapi BM25 defaults).
@@ -14,13 +15,13 @@ const (
 	b  = 0.75
 )
 
-// tokenizes lowercases the text and splits it into words: a word is any
+// tokenize lowercases the text and splits it into words: a word is any
 // maximal run of Unicode letters or digits.
 func tokenize(s string) []string {
 	var out []string
 	var cur strings.Builder
 	for _, r := range strings.ToLower(s) {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r > 127 {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			cur.WriteRune(r)
 			continue
 		}

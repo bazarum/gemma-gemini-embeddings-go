@@ -35,12 +35,6 @@ const (
 type GeminiEmbedder struct {
 	client *genai.Client
 
-	// cacheDir, when set, keeps the vectors of every batch under their
-	// SHA-256 cache key (spec 05, "Cache"): a failed run keeps the
-	// vectors its successful batches already stored, and running again
-	// asks only for the texts that were missing (criterion C2).
-	cacheDir string
-
 	// inputTokens accumulates the input tokens reported in
 	// usageMetadata across every batch Embed has sent. Zero means the
 	// responses never reported any (spec 05: the report then says
@@ -56,9 +50,6 @@ type geminiOptions struct {
 	// apiKey overrides the key read from the environment; empty means
 	// the environment value. The key value never appears in errors.
 	apiKey string
-	// cacheDir points the client's vector cache at a directory; empty
-	// means no cache.
-	cacheDir string
 }
 
 // GeminiOption customizes a GeminiEmbedder for tests.
@@ -74,13 +65,6 @@ func WithGeminiBaseURL(baseURL string) GeminiOption {
 // reading the environment; tests pass a fake value.
 func WithGeminiCredential(key string) GeminiOption {
 	return func(o *geminiOptions) { o.apiKey = key }
-}
-
-// WithGeminiCacheDir points the client's vector cache at dir: the batches
-// already received stay there, so a failed run keeps them and running again
-// asks only for the texts that were missing (criterion C2).
-func WithGeminiCacheDir(dir string) GeminiOption {
-	return func(o *geminiOptions) { o.cacheDir = dir }
 }
 
 // NewGeminiEmbedder builds a Gemini Embedding 2 client. The credential is
@@ -115,13 +99,7 @@ func NewGeminiEmbedder(ctx context.Context, opts ...GeminiOption) (*GeminiEmbedd
 	if err != nil {
 		return nil, fmt.Errorf("embed: gemini client: %w", sanitizeGeminiErr(err))
 	}
-	return &GeminiEmbedder{client: client, cacheDir: o.cacheDir}, nil
-}
-
-// NewGeminiEmbedderFromClient wraps an already built genai client. It is
-// the seam for injecting a fake server in tests.
-func NewGeminiEmbedderFromClient(client *genai.Client) *GeminiEmbedder {
-	return &GeminiEmbedder{client: client}
+	return &GeminiEmbedder{client: client}, nil
 }
 
 // Name returns the model identifier.
@@ -140,21 +118,37 @@ func (e *GeminiEmbedder) Name() string { return geminiModel }
 // returned. The input tokens of every batch are accumulated from
 // usageMetadata; when the responses do not report them the count stays 0.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
-	if e.cacheDir != "" {
-		return embedCachedBatches(ctx, e, texts, e.cacheDir, geminiBatchLimit)
+	return embedAll(ctx, e, texts)
+}
+
+// EmbedBatches implements BatchEmbedder.
+func (e *GeminiEmbedder) EmbedBatches(ctx context.Context, texts []Text, received func(int, [][]float32) error) error {
+	return embedBatches(ctx, texts, geminiBatchLimit, e.embedBatch, received)
+}
+
+// EmbedAt asks the API for one text at dims dimensions. bench uses it to check
+// that cutting the full vector here gives the same as asking for a short one.
+func (e *GeminiEmbedder) EmbedAt(ctx context.Context, t Text, dims int) ([]float32, error) {
+	vectors, err := e.embedAt(ctx, 1, []Text{t}, dims)
+	if err != nil {
+		return nil, err
 	}
-	return embedBatches(ctx, e, texts, geminiBatchLimit)
+	return vectors[0], nil
 }
 
 // embedBatch sends one batch of at most geminiBatchLimit texts in a single
 // request and validates its vectors. A failure is reported with the 1-based
 // batch number and the IDs of its texts.
 func (e *GeminiEmbedder) embedBatch(ctx context.Context, batch int, texts []Text) ([][]float32, error) {
+	return e.embedAt(ctx, batch, texts, geminiRequestedDims)
+}
+
+func (e *GeminiEmbedder) embedAt(ctx context.Context, batch int, texts []Text, size int) ([][]float32, error) {
 	contents := make([]*genai.Content, len(texts))
 	for i, t := range texts {
 		contents[i] = genai.NewContentFromText(textWithPrefix(t), genai.RoleUser)
 	}
-	resp, err := e.embedWithRetry(ctx, contents)
+	resp, err := e.embedWithRetry(ctx, contents, size)
 	if err != nil {
 		return nil, batchErr(batch, texts, sanitizeGeminiErr(err))
 	}
@@ -195,8 +189,8 @@ func (e *GeminiEmbedder) InputTokens() int64 {
 // wait on 429 or 5xx responses. A response carrying an error status counts
 // as a failed attempt even when the transport succeeded, so the retry sees
 // it too.
-func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.Content) (*genai.EmbedContentResponse, error) {
-	dims := int32(geminiRequestedDims)
+func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.Content, size int) (*genai.EmbedContentResponse, error) {
+	dims := int32(size)
 	cfg := &genai.EmbedContentConfig{OutputDimensionality: &dims}
 	resp, err := e.sendEmbedRequest(ctx, contents, cfg)
 	if err == nil {

@@ -24,3 +24,11 @@ type Embedder interface {
 	Name() string
 	Embed(ctx context.Context, texts []Text) ([][]float32, error)
 }
+
+// BatchEmbedder is an Embedder that hands over each batch as soon as it
+// arrives, so a run that fails later keeps what it already received. start is
+// the position in texts of the first vector.
+type BatchEmbedder interface {
+	Embedder
+	EmbedBatches(ctx context.Context, texts []Text, received func(start int, vectors [][]float32) error) error
+}

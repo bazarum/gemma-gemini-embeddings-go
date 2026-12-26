@@ -82,7 +82,7 @@ type Ollama struct {
 }
 
 // compile-time check that Ollama satisfies the contract.
-var _ Embedder = (*Ollama)(nil)
+var _ BatchEmbedder = (*Ollama)(nil)
 
 // NewOllama builds an Ollama client. The base URL is http://localhost:11434
 // unless OLLAMA_HOST overrides it.
@@ -119,7 +119,12 @@ type ollamaResponse struct {
 // batch keep the order of its texts, and a failed batch is reported with the
 // batch number and the IDs of its texts, never their content.
 func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
-	return embedBatches(ctx, o, texts, ollamaBatchLimit)
+	return embedAll(ctx, o, texts)
+}
+
+// EmbedBatches implements BatchEmbedder.
+func (o *Ollama) EmbedBatches(ctx context.Context, texts []Text, received func(int, [][]float32) error) error {
+	return embedBatches(ctx, texts, ollamaBatchLimit, o.embedBatch, received)
 }
 
 // embedBatch POSTs one batch of at most ollamaBatchLimit texts to

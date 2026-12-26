@@ -55,9 +55,9 @@ What it runs, per [spec 05](docs/specs/05-benchmark.md):
 Options:
 
 - `-models`: comma-separated list, `gemma,gemini` by default. `search` keeps `-model`. `fake` cannot be combined with other models and needs `-out`; the fake model measures nothing, only that the program runs, and its report says so. `results/` only holds real measurements.
-- `-data`: folder with `corpus.jsonl` and `queries.jsonl`, `testdata` by default. With `-data`, a private folder needs `-out`, or `bench` ends with an error.
-- `-out`: output folder, `results` by default. The vector cache goes inside it, so a second run reuses the vectors and asks for none.
-- `-allow-cloud`: required to send texts to the Gemini API with a private collection. Without it, `bench` measures BM25 and Gemma and says Gemini was skipped.
+- `-data`: folder with `corpus.jsonl` and `queries.jsonl`, `testdata` by default. Another folder needs `-out`, or `bench` ends with an error.
+- `-out`: output folder, `results` by default. The vector cache is in `.cache/`, or inside `-out` for another collection, so a second run reuses the vectors and asks for none.
+- `-allow-cloud`: required to send the texts of another folder to the Gemini API. Without it, `bench` measures BM25 and Gemma and says Gemini was skipped.
 - `-latency`: measures the time of each question, one at a time, without cache. Median and p95 in milliseconds.
 - `-gemini-price`: dollars per million input tokens for the cost estimate, 0.20 by default.
 
@@ -70,7 +70,7 @@ The real measurement is done by the author, following [spec 06](docs/specs/06-re
 1. Check the models. `ollama --version` is 0.40.4 or later, `ollama show embeddinggemma-2:270m-q8_0-text` says `Q8_0`. Gemini needs `GEMINI_API_KEY` in the environment.
 2. `git status` is clean, `go test ./...` passes, and a `search` with each model returns sensible results. No other heavy program is running.
 3. Measure: `go run . bench -latency`.
-4. Repeat: `go run . bench -out /tmp/bench-again`. The second run uses the same cache, asks for no vectors and gives the same hits.
+4. Repeat: `go run . bench -out /tmp/bench-again`. The second run uses the same cache, asks for no vectors and gives the same hits. One control request to Gemini, which checks the local truncation, always runs.
 5. Commit `results/` without editing it.
 
 With a private collection: `go run . bench -data ~/my-collection -out ~/my-collection/results -allow-cloud`, after checking the texts contain no passwords, keys or tokens.
