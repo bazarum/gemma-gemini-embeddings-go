@@ -1,0 +1,1775 @@
+{
+  "run": {
+    "date": "2026-12-26T14:32:45Z",
+    "commit": "915d95d",
+    "go": "go1.26.5",
+    "os": "darwin/arm64",
+    "processor": "Apple M1",
+    "ollama_version": "0.40.25",
+    "gemma_digest": "c21dd30c1e38444d3b4faa091407b6fa97221447b4965d74931d43d7f09bbbfd",
+    "gemini_model": "gemini-embedding-2",
+    "corpus_sha256": "0896d839cfe6d13226e64251288b11e5dc480bd3cec67133e9e6ee3d52e1c5f2",
+    "queries_sha256": "dfeceedf2a5d12585d0e07a287f65d59631df185e1fff95d33ea6295971e015d",
+    "documents": 72
+  },
+  "searches": [
+    {
+      "name": "bm25",
+      "total": {
+        "hits_at_1": 30,
+        "hits_at_5": 37,
+        "mrr_at_10": 0.5560846560846561,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 7,
+          "hits_at_5": 8,
+          "mrr_at_10": 0.5169312169312169,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.8888888888888888,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 0,
+          "hits_at_5": 0,
+          "mrr_at_10": 0.007407407407407407,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 11,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.8111111111111112,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 18,
+          "hits_at_5": 19,
+          "mrr_at_10": 0.6626984126984128,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 12,
+          "hits_at_5": 18,
+          "mrr_at_10": 0.462797619047619,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemma-768",
+      "dimensions": 768,
+      "bytes_per_vector": 3072,
+      "total": {
+        "hits_at_1": 43,
+        "hits_at_5": 54,
+        "mrr_at_10": 0.7933796296296296,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 14,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9666666666666667,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.85,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 9,
+          "hits_at_5": 11,
+          "mrr_at_10": 0.6657407407407407,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 8,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.691111111111111,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 20,
+          "hits_at_5": 25,
+          "mrr_at_10": 0.7923611111111111,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 23,
+          "hits_at_5": 29,
+          "mrr_at_10": 0.7942708333333334,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemma-512",
+      "dimensions": 512,
+      "bytes_per_vector": 2048,
+      "total": {
+        "hits_at_1": 41,
+        "hits_at_5": 53,
+        "mrr_at_10": 0.7708333333333334,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 14,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9666666666666667,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.85,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 7,
+          "hits_at_5": 11,
+          "mrr_at_10": 0.5944444444444444,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 8,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.6722222222222222,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 19,
+          "hits_at_5": 24,
+          "mrr_at_10": 0.7559523809523808,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 22,
+          "hits_at_5": 29,
+          "mrr_at_10": 0.7838541666666666,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemma-256",
+      "dimensions": 256,
+      "bytes_per_vector": 1024,
+      "total": {
+        "hits_at_1": 44,
+        "hits_at_5": 52,
+        "mrr_at_10": 0.7869642857142857,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 15,
+          "hits_at_5": 15,
+          "mrr_at_10": 1,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.85,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 9,
+          "hits_at_5": 11,
+          "mrr_at_10": 0.6472222222222221,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 8,
+          "hits_at_5": 12,
+          "mrr_at_10": 0.6506349206349207,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 20,
+          "hits_at_5": 24,
+          "mrr_at_10": 0.7705357142857144,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 24,
+          "hits_at_5": 28,
+          "mrr_at_10": 0.8013392857142857,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemma-128",
+      "dimensions": 128,
+      "bytes_per_vector": 512,
+      "total": {
+        "hits_at_1": 34,
+        "hits_at_5": 49,
+        "mrr_at_10": 0.6789087301587301,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 12,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.888888888888889,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 11,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.7955555555555556,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 4,
+          "hits_at_5": 11,
+          "mrr_at_10": 0.4716666666666667,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 7,
+          "hits_at_5": 10,
+          "mrr_at_10": 0.5595238095238095,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 16,
+          "hits_at_5": 24,
+          "mrr_at_10": 0.6857142857142857,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 18,
+          "hits_at_5": 25,
+          "mrr_at_10": 0.672953869047619,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemini-3072",
+      "dimensions": 3072,
+      "bytes_per_vector": 12288,
+      "total": {
+        "hits_at_1": 52,
+        "hits_at_5": 58,
+        "mrr_at_10": 0.9081944444444444,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 15,
+          "hits_at_5": 15,
+          "mrr_at_10": 1,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 13,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9333333333333333,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 13,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.875,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 11,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.8244444444444444,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 25,
+          "hits_at_5": 28,
+          "mrr_at_10": 0.9345238095238094,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 27,
+          "hits_at_5": 30,
+          "mrr_at_10": 0.88515625,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemini-1536",
+      "dimensions": 1536,
+      "bytes_per_vector": 6144,
+      "total": {
+        "hits_at_1": 51,
+        "hits_at_5": 58,
+        "mrr_at_10": 0.8998611111111111,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 15,
+          "hits_at_5": 15,
+          "mrr_at_10": 1,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 13,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.875,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 11,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.8244444444444444,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 24,
+          "hits_at_5": 28,
+          "mrr_at_10": 0.9166666666666666,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 27,
+          "hits_at_5": 30,
+          "mrr_at_10": 0.88515625,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemini-768",
+      "dimensions": 768,
+      "bytes_per_vector": 3072,
+      "total": {
+        "hits_at_1": 50,
+        "hits_at_5": 58,
+        "mrr_at_10": 0.8862698412698412,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 15,
+          "hits_at_5": 15,
+          "mrr_at_10": 1,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.8261904761904761,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 11,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.8188888888888889,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 24,
+          "hits_at_5": 28,
+          "mrr_at_10": 0.9047619047619048,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 26,
+          "hits_at_5": 30,
+          "mrr_at_10": 0.8700892857142857,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemini-256",
+      "dimensions": 256,
+      "bytes_per_vector": 1024,
+      "total": {
+        "hits_at_1": 48,
+        "hits_at_5": 56,
+        "mrr_at_10": 0.8577777777777779,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 15,
+          "hits_at_5": 15,
+          "mrr_at_10": 1,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 14,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9555555555555556,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 9,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.7022222222222222,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 10,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.7733333333333333,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 21,
+          "hits_at_5": 27,
+          "mrr_at_10": 0.844047619047619,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 27,
+          "hits_at_5": 29,
+          "mrr_at_10": 0.8697916666666666,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "gemini-128",
+      "dimensions": 128,
+      "bytes_per_vector": 512,
+      "total": {
+        "hits_at_1": 42,
+        "hits_at_5": 55,
+        "mrr_at_10": 0.7977777777777778,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 14,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.9444444444444445,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.88,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 7,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.6444444444444444,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 9,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.7222222222222222,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 20,
+          "hits_at_5": 27,
+          "mrr_at_10": 0.8226190476190476,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 22,
+          "hits_at_5": 28,
+          "mrr_at_10": 0.7760416666666666,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "index-gemma-ask-gemini",
+      "dimensions": 768,
+      "bytes_per_vector": 3072,
+      "total": {
+        "hits_at_1": 46,
+        "hits_at_5": 55,
+        "mrr_at_10": 0.8362698412698413,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 15,
+          "hits_at_5": 15,
+          "mrr_at_10": 1,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 12,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.8666666666666667,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 10,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.7466666666666667,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 9,
+          "hits_at_5": 13,
+          "mrr_at_10": 0.7317460317460317,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 21,
+          "hits_at_5": 25,
+          "mrr_at_10": 0.820578231292517,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 25,
+          "hits_at_5": 30,
+          "mrr_at_10": 0.85,
+          "questions": 32
+        }
+      }
+    },
+    {
+      "name": "index-gemini-ask-gemma",
+      "dimensions": 768,
+      "bytes_per_vector": 3072,
+      "total": {
+        "hits_at_1": 43,
+        "hits_at_5": 51,
+        "mrr_at_10": 0.7786309523809525,
+        "questions": 60
+      },
+      "by_group": {
+        "code": {
+          "hits_at_1": 14,
+          "hits_at_5": 15,
+          "mrr_at_10": 0.9555555555555556,
+          "questions": 15
+        },
+        "en-en": {
+          "hits_at_1": 11,
+          "hits_at_5": 14,
+          "mrr_at_10": 0.7966666666666666,
+          "questions": 15
+        },
+        "es-en": {
+          "hits_at_1": 8,
+          "hits_at_5": 10,
+          "mrr_at_10": 0.6194444444444446,
+          "questions": 15
+        },
+        "es-es": {
+          "hits_at_1": 10,
+          "hits_at_5": 12,
+          "mrr_at_10": 0.7428571428571428,
+          "questions": 15
+        }
+      },
+      "by_style": {
+        "literal": {
+          "hits_at_1": 21,
+          "hits_at_5": 23,
+          "mrr_at_10": 0.790518707482993,
+          "questions": 28
+        },
+        "paraphrase": {
+          "hits_at_1": 22,
+          "hits_at_5": 28,
+          "mrr_at_10": 0.7682291666666666,
+          "questions": 32
+        }
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "first": "gemma-768",
+      "second": "bm25",
+      "only_first": [
+        "es-es-06",
+        "es-en-02",
+        "es-en-03",
+        "es-en-04",
+        "es-en-05",
+        "es-en-06",
+        "es-en-09",
+        "es-en-11",
+        "es-en-12",
+        "es-en-13",
+        "es-en-14",
+        "es-en-15",
+        "code-01",
+        "code-02",
+        "code-03",
+        "code-04",
+        "code-05",
+        "code-06",
+        "code-08"
+      ],
+      "only_second": [
+        "es-es-08",
+        "en-en-15"
+      ],
+      "verdict": "gemma-768 ahead"
+    },
+    {
+      "first": "gemini-3072",
+      "second": "bm25",
+      "only_first": [
+        "es-es-06",
+        "es-en-01",
+        "es-en-02",
+        "es-en-03",
+        "es-en-04",
+        "es-en-05",
+        "es-en-06",
+        "es-en-09",
+        "es-en-10",
+        "es-en-11",
+        "es-en-12",
+        "es-en-13",
+        "es-en-14",
+        "es-en-15",
+        "code-01",
+        "code-02",
+        "code-03",
+        "code-04",
+        "code-05",
+        "code-06",
+        "code-08"
+      ],
+      "only_second": [],
+      "verdict": "gemini-3072 ahead"
+    },
+    {
+      "first": "gemma-768",
+      "second": "gemini-3072",
+      "only_first": [],
+      "only_second": [
+        "es-es-08",
+        "en-en-15",
+        "es-en-01",
+        "es-en-10"
+      ],
+      "verdict": "tie on this sample"
+    },
+    {
+      "first": "gemma-768",
+      "second": "gemini-768",
+      "only_first": [],
+      "only_second": [
+        "es-es-08",
+        "en-en-15",
+        "es-en-01",
+        "es-en-10"
+      ],
+      "verdict": "tie on this sample"
+    }
+  ],
+  "crossover": [
+    {
+      "name": "index-gemma-ask-gemini",
+      "hits_at_5": 55,
+      "worse_model": "gemma-768",
+      "worse_model_hits_at_5": 54,
+      "verdict": "works on this collection"
+    },
+    {
+      "name": "index-gemini-ask-gemma",
+      "hits_at_5": 51,
+      "worse_model": "gemma-768",
+      "worse_model_hits_at_5": 54,
+      "verdict": "works on this collection"
+    }
+  ],
+  "latency": [
+    {
+      "model": "gemma",
+      "median_ms": 26.701500000000003,
+      "p95_ms": 28.098,
+      "questions": 60
+    },
+    {
+      "model": "gemini",
+      "median_ms": 327.63300000000004,
+      "p95_ms": 361.386,
+      "questions": 60
+    }
+  ],
+  "cost": {
+    "input_tokens": 29122,
+    "dollars_per_million": 0.2,
+    "dollars": 0.0058244
+  },
+  "cost_note": "Tokens not reported.",
+  "dimension_check": {
+    "dimensions": 768,
+    "cosine": 1,
+    "ok": true
+  },
+  "questions": [
+    {
+      "id": "es-es-01",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 16,
+        "gemini-1536": 3,
+        "gemini-256": 10,
+        "gemini-3072": 3,
+        "gemini-768": 4,
+        "gemma-128": 6,
+        "gemma-256": 5,
+        "gemma-512": 4,
+        "gemma-768": 2,
+        "index-gemini-ask-gemma": 20,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-02",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 4,
+        "gemma-256": 2,
+        "gemma-512": 3,
+        "gemma-768": 2,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 2
+      }
+    },
+    {
+      "id": "es-es-03",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-04",
+      "ranks": {
+        "bm25": 3,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 2
+      }
+    },
+    {
+      "id": "es-es-05",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 3
+      }
+    },
+    {
+      "id": "es-es-06",
+      "ranks": {
+        "bm25": 15,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 17,
+        "gemma-256": 7,
+        "gemma-512": 2,
+        "gemma-768": 3,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-07",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-08",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 15,
+        "gemini-1536": 5,
+        "gemini-256": 14,
+        "gemini-3072": 5,
+        "gemini-768": 5,
+        "gemma-128": 17,
+        "gemma-256": 17,
+        "gemma-512": 16,
+        "gemma-768": 19,
+        "index-gemini-ask-gemma": 22,
+        "index-gemma-ask-gemini": 12
+      }
+    },
+    {
+      "id": "es-es-09",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 2,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 3,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 2,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-10",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-11",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-12",
+      "ranks": {
+        "bm25": 3,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-es-13",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 2,
+        "gemini-1536": 3,
+        "gemini-256": 2,
+        "gemini-3072": 3,
+        "gemini-768": 3,
+        "gemma-128": 27,
+        "gemma-256": 6,
+        "gemma-512": 6,
+        "gemma-768": 5,
+        "index-gemini-ask-gemma": 7,
+        "index-gemma-ask-gemini": 7
+      }
+    },
+    {
+      "id": "es-es-14",
+      "ranks": {
+        "bm25": 2,
+        "gemini-128": 3,
+        "gemini-1536": 2,
+        "gemini-256": 2,
+        "gemini-3072": 2,
+        "gemini-768": 2,
+        "gemma-128": 7,
+        "gemma-256": 4,
+        "gemma-512": 3,
+        "gemma-768": 3,
+        "index-gemini-ask-gemma": 2,
+        "index-gemma-ask-gemini": 2
+      }
+    },
+    {
+      "id": "es-es-15",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 2,
+        "gemma-512": 2,
+        "gemma-768": 2,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-01",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-02",
+      "ranks": {
+        "bm25": 3,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-03",
+      "ranks": {
+        "bm25": 2,
+        "gemini-128": 1,
+        "gemini-1536": 2,
+        "gemini-256": 1,
+        "gemini-3072": 2,
+        "gemini-768": 2,
+        "gemma-128": 3,
+        "gemma-256": 4,
+        "gemma-512": 4,
+        "gemma-768": 4,
+        "index-gemini-ask-gemma": 14,
+        "index-gemma-ask-gemini": 2
+      }
+    },
+    {
+      "id": "en-en-04",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 10,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-05",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 2,
+        "gemini-1536": 2,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-06",
+      "ranks": {
+        "bm25": 2,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 2,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 4,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-07",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-08",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-09",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-10",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-11",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-12",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-13",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "en-en-14",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 2,
+        "gemma-512": 2,
+        "gemma-768": 2,
+        "index-gemini-ask-gemma": 2,
+        "index-gemma-ask-gemini": 2
+      }
+    },
+    {
+      "id": "en-en-15",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 5,
+        "gemini-1536": 2,
+        "gemini-256": 3,
+        "gemini-3072": 2,
+        "gemini-768": 2,
+        "gemma-128": 34,
+        "gemma-256": 24,
+        "gemma-512": 20,
+        "gemma-768": 16,
+        "index-gemini-ask-gemma": 5,
+        "index-gemma-ask-gemini": 16
+      }
+    },
+    {
+      "id": "es-en-01",
+      "ranks": {
+        "bm25": 33,
+        "gemini-128": 3,
+        "gemini-1536": 1,
+        "gemini-256": 2,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 8,
+        "gemma-512": 6,
+        "gemma-768": 8,
+        "index-gemini-ask-gemma": 8,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-02",
+      "ranks": {
+        "bm25": 35,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 5,
+        "gemini-3072": 1,
+        "gemini-768": 4,
+        "gemma-128": 2,
+        "gemma-256": 3,
+        "gemma-512": 2,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 22,
+        "index-gemma-ask-gemini": 2
+      }
+    },
+    {
+      "id": "es-en-03",
+      "ranks": {
+        "bm25": 24,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-04",
+      "ranks": {
+        "bm25": 28,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-05",
+      "ranks": {
+        "bm25": 33,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-06",
+      "ranks": {
+        "bm25": 23,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-07",
+      "ranks": {
+        "bm25": 24,
+        "gemini-128": 18,
+        "gemini-1536": 8,
+        "gemini-256": 17,
+        "gemini-3072": 8,
+        "gemini-768": 7,
+        "gemma-128": 8,
+        "gemma-256": 16,
+        "gemma-512": 15,
+        "gemma-768": 16,
+        "index-gemini-ask-gemma": 26,
+        "index-gemma-ask-gemini": 5
+      }
+    },
+    {
+      "id": "es-en-08",
+      "ranks": {
+        "bm25": 0,
+        "gemini-128": 41,
+        "gemini-1536": 11,
+        "gemini-256": 30,
+        "gemini-3072": 12,
+        "gemini-768": 16,
+        "gemma-128": 69,
+        "gemma-256": 47,
+        "gemma-512": 23,
+        "gemma-768": 21,
+        "index-gemini-ask-gemma": 41,
+        "index-gemma-ask-gemini": 13
+      }
+    },
+    {
+      "id": "es-en-09",
+      "ranks": {
+        "bm25": 0,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-10",
+      "ranks": {
+        "bm25": 0,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 2,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 19,
+        "gemma-256": 15,
+        "gemma-512": 11,
+        "gemma-768": 9,
+        "index-gemini-ask-gemma": 6,
+        "index-gemma-ask-gemini": 6
+      }
+    },
+    {
+      "id": "es-en-11",
+      "ranks": {
+        "bm25": 24,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-12",
+      "ranks": {
+        "bm25": 18,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 5,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-13",
+      "ranks": {
+        "bm25": 31,
+        "gemini-128": 2,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 3,
+        "gemma-256": 1,
+        "gemma-512": 2,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 2,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "es-en-14",
+      "ranks": {
+        "bm25": 9,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 4,
+        "gemma-256": 4,
+        "gemma-512": 4,
+        "gemma-768": 4,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 3
+      }
+    },
+    {
+      "id": "es-en-15",
+      "ranks": {
+        "bm25": 47,
+        "gemini-128": 3,
+        "gemini-1536": 1,
+        "gemini-256": 3,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 6,
+        "gemma-256": 1,
+        "gemma-512": 2,
+        "gemma-768": 2,
+        "index-gemini-ask-gemma": 2,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-01",
+      "ranks": {
+        "bm25": 25,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-02",
+      "ranks": {
+        "bm25": 7,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-03",
+      "ranks": {
+        "bm25": 0,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 3,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-04",
+      "ranks": {
+        "bm25": 50,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 3,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-05",
+      "ranks": {
+        "bm25": 9,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-06",
+      "ranks": {
+        "bm25": 11,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-07",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-08",
+      "ranks": {
+        "bm25": 0,
+        "gemini-128": 6,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-09",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 2,
+        "gemma-256": 1,
+        "gemma-512": 2,
+        "gemma-768": 2,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-10",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-11",
+      "ranks": {
+        "bm25": 2,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-12",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-13",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-14",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    },
+    {
+      "id": "code-15",
+      "ranks": {
+        "bm25": 1,
+        "gemini-128": 1,
+        "gemini-1536": 1,
+        "gemini-256": 1,
+        "gemini-3072": 1,
+        "gemini-768": 1,
+        "gemma-128": 1,
+        "gemma-256": 1,
+        "gemma-512": 1,
+        "gemma-768": 1,
+        "index-gemini-ask-gemma": 1,
+        "index-gemma-ask-gemini": 1
+      }
+    }
+  ]
+}

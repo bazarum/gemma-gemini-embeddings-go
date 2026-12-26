@@ -2,7 +2,7 @@
 
 Search by meaning in Go with two embedding models: EmbeddingGemma 2 on your laptop, or Gemini Embedding 2 in the cloud.
 
-> **Status: work in progress.** `search` and `bench` work with the fake model, and the clients for both real models are tested against fake servers only. No real model has been measured yet, so there are no results.
+> **Status: measured.** `search` and `bench` work with both models. The results are [below](#the-figures).
 
 ## Try it
 
@@ -77,7 +77,21 @@ With a private collection: `go run . bench -data ~/my-collection -out ~/my-colle
 
 ## The figures
 
-The sample is 72 documents and 60 questions. The figures of the real measurement will be in [`results/`](results/): `results.json` with the versions, the model digest and the per-question ranks, and `summary.md` with the same in tables. Until the author runs the measurement, there are no results here.
+Measured on 26 December 2026 with an Apple M1, 72 documents and 60 questions. Everything is in [`results/`](results/): [`summary.md`](results/summary.md) has the tables, and `results.json` also has the versions and the model digest.
+
+| Search | Hits in the top 5 | First result | Bytes per vector |
+|---|---|---|---|
+| Keywords (BM25) | 37/60 | 30/60 | none |
+| EmbeddingGemma 2, 768 | 54/60 | 43/60 | 3,072 |
+| Gemini Embedding 2, 3,072 | 58/60 | 52/60 | 12,288 |
+| Gemini Embedding 2, 768 | 58/60 | 50/60 | 3,072 |
+| Index with Gemma, ask with Gemini | 55/60 | 46/60 | 3,072 |
+| Index with Gemini, ask with Gemma | 51/60 | 43/60 | 3,072 |
+
+- In the top 5, the two models tie on this sample: 4 questions of difference, and up to 5 counts as a tie. Both are ahead of BM25.
+- By the rule fixed before measuring, the crossover works on this collection in both directions.
+- One question takes 27 ms with Gemma on the laptop and 328 ms with Gemini, network included (medians).
+- Embedding the 132 texts with Gemini used 29,122 tokens: $0.0058 at $0.20 per million.
 
 ## What it is not
 
