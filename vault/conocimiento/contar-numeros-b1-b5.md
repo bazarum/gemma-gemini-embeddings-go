@@ -2,7 +2,7 @@
 name: contar-numeros-b1-b5
 description: "Read before fixing any number in criteria B1-B5: real counts of testdata/ (corpus, queries, styles, answer_ids, sources), worked out with observable commands on the frozen files."
 metadata:
-  tipo: conocimiento
+  tipo: evidencia
 ---
 
 # Números de B1 y B5 contados sobre el material real
