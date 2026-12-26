@@ -2,6 +2,8 @@
 name: un-vector-completo-tamanos-derivados
 description: Read before touching the embed cache writes or vector sizes in internal/eval — only the full vector is stored (Gemini 3,072, Gemma 768); smaller sizes are derived with vector.Truncate re-normalized to norm 1 (C4), never written to disk, and the report sizes are float32 bytes via VectorBytes.
 metadata:
+  lecturas: 1
+  ultima_lectura: 2026-12-26T13:46:56.867395Z
   tipo: referencia
   marcas:
     - {id: 4c05339b0966, tipo: mencion, loop: 0, fecha: 2026-12-26T13:27:06.159252Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "04"}
