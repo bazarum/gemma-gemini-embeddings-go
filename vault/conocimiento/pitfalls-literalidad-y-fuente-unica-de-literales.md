@@ -1,0 +1,76 @@
+---
+name: pitfalls-literalidad-y-fuente-unica-de-literales
+description: "Consultar antes de copiar literales de prefijo en documentos o código: los literales se copian al pie de la letra de la spec 02, viven en una sola fuente designada (internal/embed) y toda ambigüedad se declara como pregunta, nunca se reinterpretada."
+metadata:
+  # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
+  tipo: pitfall
+  marcas:
+    - {id: 36dd80c31a1d, tipo: mencion, loop: 0, fecha: 2026-12-26T10:14:50.22348Z, objetivo: "02. Prefijos literalmente según spec 02", tarea: stream-1/02}
+  ultima_marca: 2026-12-26T10:14:50.22348Z
+  ultimo_uso_loop: 0
+---
+
+# Literalidad y fuente única de los literales de prefijo
+
+Pitfall destilado de la tarea «02. Prefijos literalmente según spec 02»
+(`stream-1/02`), tras las dos correcciones de literalidad registradas en su
+sección «Objeciones de <sabio>» y la designación de fuente única anticipada en
+`stream-1/01`.
+
+## El problema (P1)
+
+Al redactar documentos a partir de `docs/specs/02-arquitectura.md`, los
+literales de prefijo copiados en prosa divergieron dos veces del literal de la
+spec 02. El caso concreto: el happy path de la tarea 02 propuso para un
+documento sin título un suelto `text: {contenido}`, un prefijo distinto del
+literal que fija la spec (`title: none | text: {content}`, sección «Prefijos»,
+tabla de `docs/specs/02-arquitectura.md`, commit 73cf15c). El mismo criterio de
+divergencia se anticipó ya en la tarea 01, que corrigió el riesgo copiando los
+literales exactos de la spec y prohibiendo variarlos.
+
+El riesgo es silencioso: un literal «casi igual» (renombrar el campo al español,
+recortar el `title: none |`) sigue pareciendo correcto a quien lee el documento
+y rompe el criterio A5, que exige el texto exacto que recibe cada modelo.
+
+## Reglas aprendidas
+
+1. **Copiar al pie de la letra (P1).** Los literales de prefijo se copian de la
+   tabla «Prefijos» de `docs/specs/02-arquitectura.md` sin renombres, traducciones
+   ni recortes: `task: search result | query: {content}`,
+   `task: code retrieval | query: {content}` y `title: {title} | text: {content}`,
+   con `none` si no hay título (o sea `title: none | text: {content}`, jamás un
+   suelto `text: {content}`).
+2. **Fuente única (D2).** Un literal compartido vive en un solo lugar designado:
+   el código de `internal/embed`, la función única de prefijos que fija la spec
+   02. Los documentos no lo copian como fuente independiente, solo lo citan
+   (designación ya establecida en `stream-1/01`, sección «Objeciones de
+   arquitectura»). Así el test A5 compara contra un único literal y no pueden
+   divergir dos documentos.
+3. **Ambigüedad se declara, no se reinterpret (D3).** Si la spec deja una duda
+   (por ejemplo `{content}` frente a un hipotético `{contenido}`), se declara
+   como pregunta citando la spec y se resuelve leyendo la spec al pie de la
+   letra; nunca se resuelve reinterpretándola. Precedente ya aplicado:
+   `vault/conocimiento/embed-contrato-y-prefijos.md` (commit 192dd6d) declara la
+   pregunta `{content}`/`{contenido}` en `## Pregunta investigada` y la resuelve
+   en `## Conclusión` con el literal `{content}` tal como lo escribe la spec.
+
+## Evidencia
+
+- `docs/specs/02-arquitectura.md`, sección «Prefijos» (línea 38, commit 73cf15c):
+  la tabla con los tres literales y la nota «con `none` si no hay título».
+- `vault/conocimiento/embed-contrato-y-prefijos.md` (commit 192dd6d): preguntas
+  `{content}`/`{contenido}` y sin-título declaradas citando la spec 02 y
+  resueltas literalmente; resuelto sin título: `title: none | text: {content}`.
+- `plan/build-the-embeddings-search-example-buil/stream-1/02.md`, sección
+  «Objeciones de <sabio>»: correcciones 1 y 2 de literalidad (happy path con el
+  suelto `text: {contenido}` corregido al literal de la spec; ambigüedad
+  declarada como pregunta citando la spec).
+- `plan/build-the-embeddings-search-example-buil/stream-1/01.md`, líneas 9, 21 y
+  57: la tarea designa el código de `internal/embed` como fuente única de los
+  literales de prefijo, y la objeción de divergencia con modelos/01 quedó
+  corregida con esa designación.
+
+## Referencias
+
+- Contrato y tabla única de prefijos: [embed-contrato-y-prefijos.md](embed-contrato-y-prefijos.md).
+- Spec de referencia: `docs/specs/02-arquitectura.md` (fuente de verdad; el vault no la copia).
