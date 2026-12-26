@@ -6,7 +6,8 @@ metadata:
   tipo: decision
   marcas:
     - {id: 3a3e2282b325, tipo: mencion, loop: 0, fecha: 2026-12-26T10:25:50.482501Z, objetivo: build-the-embeddings-search-example-buil, tarea: "03"}
-  ultima_marca: 2026-12-26T10:25:50.482501Z
+    - {id: a5132e367e8b, tipo: mencion, loop: 0, fecha: 2026-12-26T10:30:46.6055Z, objetivo: build-the-embeddings-search-example-buil, tarea: "04"}
+  ultima_marca: 2026-12-26T10:30:46.6055Z
   ultimo_uso_loop: 0
 ---
 
@@ -54,6 +55,33 @@ con el mismo patrón, cada uno con su línea de evidencia de la subtarea 4–6:
 En los tres casos las specs nombran solo los símbolos; las firmas las declaró el
 ejecutor como mínimo coherente con el uso y quedó constancia en la evidencia de
 cada subtarea.
+
+Tarea `stream-1/04` de `build-the-embeddings-search-example-buil`, dos commits
+sobre `internal/embed/` con el mismo patrón, anclados a la línea de evidencia de
+la subtarea de implementación:
+
+- 05f1114 — `internal/embed/embedder.go`: la spec 02 (sección «Contrato»)
+  nombra los tipos `Kind`, `Text` e `Embedder` sin fijar sus firmas literales;
+  el esqueleto declaró el contrato y, además, un stub privado `prefix(Text)
+  string` con cuerpo `panic("no implementado")`, que es estructura declarada
+  por el ejecutor, no firma de la spec.
+- f7779f0 — el cliente y la validación que la spec 02 nombra en la sección
+  «EmbeddingGemma 2 con Ollama» (líneas 50–56: `POST /api/embed`, defecto
+  `http://localhost:11434`, `OLLAMA_HOST`, modelo con etiqueta completa,
+  `truncate:false` y comprobación de cada vector) quedaron sin firma literal en
+  la spec, y el ejecutor declaró `NewOllama() *Ollama` y `Embed(ctx
+  context.Context, texts []Text) ([][]float32, error)` en
+  `internal/embed/ollama.go`, la firma mínima que exige el contrato `Embedder`
+  ya fijado. La función única de prefijos, además, quedó como `TextString(Text)
+  string` en el artefacto propio `internal/embed/prefix.go`, y el stub
+  `prefix` de `embedder.go` (commit 05f1114) se eliminó para cumplir el
+  invariante del paquete: ningún fichero declara la función con cuerpo
+  `panic("no implementado")`.
+
+En este cuarto caso la firma de `Embed` no fue una elección libre: el contrato
+`Embedder` de `embedder.go` (declarado a su vez según la spec 02) la exigía, y
+la evidencia de la subtarea registra por qué `TextString` vive en `prefix.go`
+y por qué desapareció el stub.
 
 ## Regla práctica
 
