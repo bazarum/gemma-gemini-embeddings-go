@@ -2,6 +2,8 @@
 name: embed-contract-and-prefixes
 description: "Read before changing internal/embed or its tests: the fixed contract (Kind, Text, Embedder) and the prefix table with the exact literals from spec 02."
 metadata:
+  lecturas: 29
+  ultima_lectura: 2026-12-26T13:26:07.033309Z
   tipo: interfaz
   marcas:
     - {id: 5a5115934f6f, tipo: mencion, loop: 0, fecha: 2026-12-26T10:46:36.17981Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/10}

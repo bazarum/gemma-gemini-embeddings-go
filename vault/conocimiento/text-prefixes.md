@@ -2,6 +2,8 @@
 name: text-prefixes
 description: "Read before touching the prefixes: why both models share one function and where the format comes from."
 metadata:
+  lecturas: 4
+  ultima_lectura: 2026-12-26T12:58:30.044864Z
   tipo: decision
   marcas:
     - {id: d89b32443828, tipo: mencion, loop: 0, fecha: 2026-12-26T10:11:27.858847Z, objetivo: build-the-embeddings-search-example-buil, tarea: "01"}

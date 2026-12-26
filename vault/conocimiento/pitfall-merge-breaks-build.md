@@ -2,6 +2,8 @@
 name: pitfall-merge-breaks-build
 description: "Read after merging branches: a merge without conflicts can still leave code that does not compile when one side renamed a symbol."
 metadata:
+  lecturas: 4
+  ultima_lectura: 2026-12-26T13:04:10.252787Z
   tipo: pitfall
   marcas:
     - {id: e2e8114cdebe, tipo: mencion, loop: 0, fecha: 2026-12-26T10:58:54.446066Z, objetivo: build-the-embeddings-search-example-buil, tarea: "11"}

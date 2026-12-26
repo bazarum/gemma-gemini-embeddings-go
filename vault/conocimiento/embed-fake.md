@@ -2,6 +2,8 @@
 name: embed-fake
 description: "Read when a test needs an embedder without a network, or before changing Fake: what it does and what its tests guarantee."
 metadata:
+  lecturas: 6
+  ultima_lectura: 2026-12-26T13:06:49.385155Z
   tipo: interfaz
   marcas:
     - {id: 709a981c9162, tipo: mencion, loop: 0, fecha: 2026-12-26T10:47:07.79958Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/10}

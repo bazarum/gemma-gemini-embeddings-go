@@ -2,6 +2,8 @@
 name: pitfall-ollama-nonstandard-json
 description: "Read before changing how the Ollama response is decoded: broken vectors may arrive as NaN or Infinity without quotes, which encoding/json rejects."
 metadata:
+  lecturas: 6
+  ultima_lectura: 2026-12-26T12:51:05.2538Z
   tipo: pitfall
   marcas:
     - {id: 336e364a6861, tipo: mencion, loop: 0, fecha: 2026-12-26T10:56:44.772699Z, objetivo: build-the-embeddings-search-example-buil, tarea: "09"}
