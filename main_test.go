@@ -83,13 +83,16 @@ func runDemo(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(dir, "demo"), args...)
 	cmd.Dir = dir
-	env := []string{}
+	cleanEnv := []string{}
 	for _, kv := range cmd.Environ() {
-		if !strings.HasPrefix(kv, "GEMINI_API_KEY=") && !strings.HasPrefix(kv, "OLLAMA_HOST=") {
-			env = append(env, kv)
+		if !strings.HasPrefix(kv, "GEMINI_API_KEY=") &&
+			!strings.HasPrefix(kv, "OLLAMA_HOST=") &&
+			!strings.HasPrefix(kv, "GOFLAGS=") &&
+			!strings.HasPrefix(kv, "GOROOT=") {
+			cleanEnv = append(cleanEnv, kv)
 		}
 	}
-	cmd.Env = append(env, "PATH="+os.Getenv("PATH"))
+	cmd.Env = append(cleanEnv, "PATH="+os.Getenv("PATH"))
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -360,7 +363,7 @@ func TestRankRankOfDoc(t *testing.T) {
 // TestQueryTexts checks that questions about code use their own prefix and
 // that no translation reaches the model.
 func TestQueryTexts(t *testing.T) {
-	data, err := os.ReadFile(queriesPath)
+	data, err := os.ReadFile(filepath.Join(defaultDataDir, "queries.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,18 +378,19 @@ func TestQueryTexts(t *testing.T) {
 			translations = append(translations, row.Translation)
 		}
 	}
-	queries, err := loadQueries()
+	queries, err := loadQueries(defaultDataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	code := 0
-	for i, text := range queryTexts(queries) {
+	for _, q := range queries {
+		text := embed.Text{ID: q.ID, Body: q.Question, Kind: q.embedKind()}
 		sent := embed.TextString(text)
 		isCode := strings.HasPrefix(sent, "task: code retrieval | query: ")
 		if isCode {
 			code++
 		}
-		if isCode != (queries[i].Group == "code") {
+		if isCode != (q.Group == "code") {
 			t.Errorf("%s: wrong prefix in %q", text.ID, sent)
 		}
 		for _, tr := range translations {
@@ -418,7 +422,8 @@ func TestOllamaErrorsSayWhatToRun(t *testing.T) {
 			t.Setenv("OLLAMA_HOST", tc.host)
 			for sub, err := range map[string]error{
 				"search": runSearch([]string{"-model", "gemma", "hello"}),
-				"bench":  runBench([]string{"-model", "gemma"}),
+				// An empty -out keeps the report out of the repo.
+				"bench": runBench([]string{"-models", "gemma", "-out", t.TempDir()}),
 			} {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("%s: error %v does not say %q", sub, err, tc.want)

@@ -36,6 +36,12 @@ var sizes = map[string][]int{
 	"fake":         {32},
 }
 
+// FullSizes exposes the measured sizes per model: the first entry of each
+// list is the full size (one request is made at it, and every smaller size
+// is computed locally). The program uses it to build one full-size searcher
+// per model (spec 05).
+var FullSizes = sizes
+
 // SizeBytes returns the size in bytes of one vector at the given dimension,
 // in float32, computed with VectorBytes (spec 05, "Size").
 func SizeBytes(dim int) int {
@@ -331,6 +337,13 @@ func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Questi
 		res.Total.MRRSum = res.MeanMRR
 	}
 	return res, nil
+}
+
+// Report renders one completed search as a line with its hit counts always
+// shown, never only percentages (spec 03).
+func (r SearchResults) Report() string {
+	return fmt.Sprintf("%s: hits@1 %d/%d, hits@5 %d/%d, MRR@10 %.2f (%d questions)",
+		r.Name, r.Hits1, r.Total.Total, r.Hits5, r.Total.Total, r.MeanMRR, r.Total.Total)
 }
 
 // Comparison is the top 5 comparison of two searches over the same questions
