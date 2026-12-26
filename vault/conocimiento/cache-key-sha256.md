@@ -5,7 +5,8 @@ metadata:
   tipo: referencia
   marcas:
     - {id: 2cc046813d96, tipo: mencion, loop: 0, fecha: 2026-12-26T13:26:45.409Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "04"}
-  ultima_marca: 2026-12-26T13:26:45.409Z
+    - {id: e568202e356a, tipo: mencion, loop: 0, fecha: 2026-12-26T14:06:49.168502Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "10"}
+  ultima_marca: 2026-12-26T14:06:49.168502Z
   ultimo_uso_loop: 0
 ---
 
@@ -30,3 +31,14 @@ Referencia de la tarea 04 del objetivo `write-the-bench-code-finish-bench-as-des
 ## Alta (hoja de construcción, tarea 04)
 
 Nota creada en esta iteración de Ralph. El reparto pedido se consultó con `concilio vault leer runbooks/partir-notas-grandes.md spec/vault/convencion-tipo-de-documento.md --sin-registrar --json`: esos runbooks y specs no existen en este repositorio (error `vault document "runbooks/partir-notas-grandes.md" not found`), así que no hubo reparto que aplicar; el frontmatter sigue la convención de las notas existentes de `vault/conocimiento/` (tipo en `metadata.tipo`, `name` en kebab-case, `description` de una línea que dice cuándo consultar la nota). La primera marca de Ralph la escribe el loop al cerrar la hoja con `concilio vault marcar`. No se amplió `limites-lotes-bench.md`: la clave de caché es un tema distinto, una preocupación por entrada.
+
+## Ampliación (hallazgo B1/B2, tarea 10): el directorio de caché de bench es `<out>/.cache`
+
+Ampliación de la tarea 10 del mismo objetivo (`write-the-bench-code-finish-bench-as-des`, `plan/…/stream-1/10.md`), sobre spec 04 (`docs/specs/04-local-collection.md`). El cuerpo anterior queda intacto; esto añade dónde vive la caché cuando bench la usa.
+
+- En `bench` el directorio de caché de `CachedEmbed` es siempre `<out>/.cache`, nunca `results/` a secas: `main.go` define `cacheDirName = ".cache"` (línea 46) y llama a `eval.CachedEmbed` con `filepath.Join(out, cacheDirName)` (línea 294), donde `out` es la bandera `-out` (por defecto `results/`).
+- Por eso, con un `-out` apuntando fuera del repo, el informe y su caché quedan fuera del repo (criterio B1 de la spec 04): `bench -data TMP -out TMP/results` escribe `results.json`, `summary.md` y `.cache/<modelo>/…` bajo `TMP/results`.
+- Y `-data` sin `-out` termina con error y no escribe nada (criterio B2): `-data` exige un `-out` explícito (`main.go`, líneas 235–238, "`-data requires -out`…"), así que un resultado privado nunca cae en `results/` del repo por omisión.
+- Evidencia: `main.go` (banderas `-data`/`-out` y `cacheDirName = ".cache"`, commit 3fe51c6) y spec 04 (`docs/specs/04-local-collection.md`, criterios B1 y B2: "The vector cache goes inside `-out`", "With a temporary folder and the fake model, `bench -data -out` writes the report outside the repo", "`-data` without `-out` is an error and writes nothing").
+
+Nota de proceso: esta ampliación se encola desde la síntesis de la review maestro de la tarea 10 (`10-review-inventario.md`, vacío B1/B2 sobre la ubicación de la caché); el cuerpo de esta nota se conservó byte a byte y solo se añadió esta sección.
