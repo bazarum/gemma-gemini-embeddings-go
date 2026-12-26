@@ -2,9 +2,22 @@
   "conocimiento/cliente-ollama-embeddings.md": {
     "9dff920357ea": "build-the-embeddings-search-example-buil"
   },
+  "conocimiento/decision-criterios-recalculables-antes-de-fijar.md": {
+    "1fb563aa3712": "build-the-embeddings-search-example-buil"
+  },
   "conocimiento/decision-firmas-minimas-sin-firma-en-spec.md": {
     "3a3e2282b325": "build-the-embeddings-search-example-buil",
     "a5132e367e8b": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/metodo-inventario-real-antes-de-cantidades.md": {
+    "f0ef4e214c5c": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/metodo-reglas-de-datos-verificables-por-test.md": {
+    "7eb6f091629a": "build-the-embeddings-search-example-buil",
+    "9e646aab0314": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/metodo-script-determinista-copia-literal.md": {
+    "270d3dedbca1": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/pitfalls-genai-embedding-v1-85.md": {
     "e3299b94b1fa": "build-the-embeddings-search-example-buil"
