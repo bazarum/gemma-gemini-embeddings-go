@@ -119,15 +119,7 @@ type ollamaResponse struct {
 // batch keep the order of its texts, and a failed batch is reported with the
 // batch number and the IDs of its texts, never their content.
 func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
-	vectors := make([][]float32, 0, len(texts))
-	for i, batch := range chunks(texts, ollamaBatchLimit) {
-		vs, err := o.embedBatch(ctx, i+1, batch)
-		if err != nil {
-			return nil, err
-		}
-		vectors = append(vectors, vs...)
-	}
-	return vectors, nil
+	return embedBatches(ctx, o, texts, ollamaBatchLimit)
 }
 
 // embedBatch POSTs one batch of at most ollamaBatchLimit texts to

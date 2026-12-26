@@ -13,8 +13,6 @@ import (
 	"testing"
 
 	"google.golang.org/genai"
-
-	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // All tests in this file run against a fake server (httptest): no network,
@@ -23,7 +21,7 @@ import (
 // that reads the environment uses t.Setenv with a fake value.
 //
 // The tests drive the client through the same seams Embed uses —
-// embedWithRetry, validEmbedding, truncateLocal, the count check — with
+// embedWithRetry, validEmbedding, the count check — with
 // literal texts, and check the request shape and the response handling.
 
 const fakeAPIKey = "fake-key-not-a-credential"
@@ -104,12 +102,12 @@ func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
 	return vectors
 }
 
-// TestEmbedTruncatesTo768 checks that a 3.072-position vector is truncated
-// locally to the first 768 positions in order and re-normalized (A2): the
-// result must equal vector.Truncate(full, 768) and be unit-length, so the
-// test fails if the re-normalization step is removed. The fake server was
-// asked for exactly 3.072 dimensions in every request entry.
-func TestEmbedTruncatesTo768(t *testing.T) {
+// TestEmbedReturnsFull3072 checks that a 3.072-position vector comes back
+// exactly as the server sent it (spec 05, "Searches": GeminiEmbedder
+// returns the 3,072 dimensions, no local truncation; code that needs fewer
+// calls vector.Truncate). The fake server was asked for exactly 3.072
+// dimensions in every request entry.
+func TestEmbedReturnsFull3072(t *testing.T) {
 	const requests = 3
 	full := validVector(3072)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,23 +136,13 @@ func TestEmbedTruncatesTo768(t *testing.T) {
 	if len(vectors) != requests {
 		t.Fatalf("got %d vectors, want %d", len(vectors), requests)
 	}
-	want := vector.Truncate(full, 768)
 	for i, got := range vectors {
-		if len(got) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(got))
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want the full 3072 dimensions", i, len(got))
 		}
-		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
-				t.Fatalf("vector %d: position %d = %g, want %g (truncated + re-normalized, in order)", i, j, got[j], want[j])
-			}
-		}
-		if n := vector.Normalize(got); n != nil {
-			var sum float64
-			for _, x := range n {
-				sum += float64(x) * float64(x)
-			}
-			if d := math.Abs(sum - 1); d > 1e-6 {
-				t.Fatalf("vector %d: not re-normalized after truncation (sum of squares = %g)", i, sum)
+		for j := range full {
+			if got[j] != full[j] {
+				t.Fatalf("vector %d: position %d = %g, want %g (the full vector, in order)", i, j, got[j], full[j])
 			}
 		}
 	}
@@ -258,8 +246,8 @@ func TestEmbedRetriesAfter429(t *testing.T) {
 		t.Fatalf("got %d vectors, want 3", len(vectors))
 	}
 	for i, v := range vectors {
-		if len(v) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(v))
+		if len(v) != 3072 {
+			t.Fatalf("vector %d: len = %d, want the full 3072", i, len(v))
 		}
 	}
 }
@@ -410,12 +398,13 @@ func TestEmbedRequestBody(t *testing.T) {
 
 // TestEmbedSendsAtMost100TextsPerRequest checks C1 at the client level:
 // 132 texts travel in two requests (100 then 32), the vectors keep the
-// order of the texts, and a request with more than 100 texts never
-// reaches the server. The fake server rejects a request with more than
-// geminiBatchLimit texts, so the old unbatched behavior fails.
+// order of the texts, and a request with more than 100 texts is rejected.
+// The fake server rejects a request with more than geminiBatchLimit texts,
+// so the old unbatched behavior fails. Each response marks its vectors
+// with the position of its request in the collection, so the concatenation
+// order is checked exactly.
 func TestEmbedSendsAtMost100TextsPerRequest(t *testing.T) {
 	texts := testTexts(132)
-	full := validVector(3072)
 	var sizes []int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var parsed map[string]any
@@ -429,8 +418,12 @@ func TestEmbedSendsAtMost100TextsPerRequest(t *testing.T) {
 			io.WriteString(w, `{"error":{"code":400,"message":"too many texts","status":"INVALID_ARGUMENT"}}`)
 			return
 		}
+		// One distinguishable full vector per request: position 0 holds
+		// the request's position in the collection, the rest the pattern.
+		emb := strings.Repeat(fmt.Sprintf(`{"values":[%d,%s]},`, len(sizes), fmtFloats(validVector(3072)[1:])), n)
+		emb = strings.TrimSuffix(emb, ",")
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(batchResponse(full, n))
+		io.WriteString(w, `{"embeddings":[`+emb+`]}`)
 	}))
 	defer srv.Close()
 
@@ -443,14 +436,18 @@ func TestEmbedSendsAtMost100TextsPerRequest(t *testing.T) {
 	if len(vectors) != 132 {
 		t.Fatalf("got %d vectors, want 132", len(vectors))
 	}
-	// full is identical for every position, so order is checked through
-	// the truncated value: every vector must equal truncation of full.
-	want := vector.Truncate(full, 768)
+	// Vectors keep the order of the texts: the marker at position 0 of
+	// vector i is 1 for the first request and 2 for the second.
 	for i, got := range vectors {
-		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
-				t.Fatalf("vector %d differs at position %d: order broken", i, j)
-			}
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want the full 3072", i, len(got))
+		}
+		want := float32(1)
+		if i >= sizes[0] {
+			want = 2
+		}
+		if got[0] != want {
+			t.Fatalf("vector %d comes from request marker %g, want %g: order broken", i, got[0], want)
 		}
 	}
 }

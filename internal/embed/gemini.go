@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"google.golang.org/genai"
-
-	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // Gemini client configuration, per the "Gemini Embedding 2" section of
@@ -22,11 +20,10 @@ const (
 	// geminiEnvKey is the environment variable holding the credential.
 	// Its value is never written in the repo, the output or the errors.
 	geminiEnvKey = "GEMINI_API_KEY"
-	// geminiRequestedDims is the dimensionality requested from the API.
-	// The full vector is asked for once and truncated locally.
-	geminiRequestedDims = 3072
-	// geminiOutDims is the dimensionality returned by Embed.
-	geminiOutDims = 768
+	// geminiOutDims is the dimensionality requested from the API and
+	// returned by Embed: the full vector, once (spec 05, "Searches").
+	// Code that needs fewer dimensions calls vector.Truncate.
+	geminiOutDims = 3072
 	// geminiBatchLimit is the maximum number of texts per request: the
 	// API rejects more (spec 05, "Requests").
 	geminiBatchLimit = 100
@@ -113,30 +110,20 @@ func NewGeminiEmbedderFromClient(client *genai.Client) *GeminiEmbedder {
 // Name returns the model identifier.
 func (e *GeminiEmbedder) Name() string { return geminiModel }
 
-// Embed returns one vector of geminiOutDims dimensions per text, in the
-// same order. The texts travel in batches of at most geminiBatchLimit, each
-// batch in its own request; the vectors of a batch keep the order of its
-// texts. Each text is sent as the single Part of its own Content, with the
-// prefix from the "Prefixes" section: the task goes in the prefix, never as
-// a task-type field of the request. A failed batch raises an error naming
-// the batch and the IDs of its texts, never their content. 429 and 5xx
-// responses get a single retry with a wait; if it fails again the error is
-// returned. The input tokens of every batch are accumulated from
-// usageMetadata; when the responses do not report them the count stays 0.
+// Embed returns one vector of geminiOutDims (3,072) dimensions per text, in
+// the same order and without truncation (spec 05, "Searches"): code that
+// needs fewer dimensions calls vector.Truncate. The texts travel in batches
+// of at most geminiBatchLimit, each batch in its own request; the vectors
+// of a batch keep the order of its texts. Each text is sent as the single
+// Part of its own Content, with the prefix from the "Prefixes" section: the
+// task goes in the prefix, never as a task-type field of the request. A
+// failed batch raises an error naming the batch and the IDs of its texts,
+// never their content. 429 and 5xx responses get a single retry with a
+// wait; if it fails again the error is returned. The input tokens of every
+// batch are accumulated from usageMetadata; when the responses do not
+// report them the count stays 0.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
-	if len(texts) == 0 {
-		return nil, nil
-	}
-	batches := chunks(texts, geminiBatchLimit)
-	vectors := make([][]float32, 0, len(texts))
-	for i, batch := range batches {
-		vs, err := e.embedBatch(ctx, i+1, batch)
-		if err != nil {
-			return nil, err
-		}
-		vectors = append(vectors, vs...)
-	}
-	return vectors, nil
+	return embedBatches(ctx, e, texts, geminiBatchLimit)
 }
 
 // embedBatch sends one batch of at most geminiBatchLimit texts in a single
@@ -163,7 +150,7 @@ func (e *GeminiEmbedder) embedBatch(ctx context.Context, batch int, texts []Text
 		if err != nil {
 			return nil, batchErr(batch, texts, fmt.Errorf("gemini vector %d (%s): %w", i, texts[i].ID, err))
 		}
-		vectors[i] = truncateLocal(v)
+		vectors[i] = v
 	}
 	return vectors, nil
 }
@@ -187,7 +174,7 @@ func (e *GeminiEmbedder) InputTokens() int64 {
 // maps EmbedContent onto batchEmbedContents), retrying exactly once with a
 // wait on 429 or 5xx responses.
 func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.Content) (*genai.EmbedContentResponse, error) {
-	dims := int32(geminiRequestedDims)
+	dims := int32(geminiOutDims)
 	cfg := &genai.EmbedContentConfig{OutputDimensionality: &dims}
 	resp, err := e.client.Models.EmbedContent(ctx, geminiModel, contents, cfg)
 	if err == nil {
@@ -235,13 +222,6 @@ func validEmbedding(v []float32) ([]float32, error) {
 // exactly one place.
 func textWithPrefix(t Text) string {
 	return TextString(t)
-}
-
-// truncateLocal returns the first geminiOutDims dimensions of v, re-
-// normalized to unit length in the same call (A2), by reusing
-// vector.Truncate. The truncation stays local: internal/vector is pure.
-func truncateLocal(v []float32) []float32 {
-	return vector.Truncate(v, geminiOutDims)
 }
 
 // isRetryableGeminiErr reports whether err came from a 429 or 5xx response.

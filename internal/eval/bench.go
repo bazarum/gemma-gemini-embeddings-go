@@ -27,10 +27,13 @@ const (
 )
 
 // Sizes lists the dimensions measured for one model: the full size first,
-// then the smaller sizes computed locally with vector.Truncate.
+// then the smaller sizes computed locally with vector.Truncate. "fake" is
+// the test embedder, whose vectors are 32 dimensions: the cache key needs
+// the full dimension and no request is made just to ask (fullDimOf).
 var sizes = map[string][]int{
 	GemmaModelTag:  {768, 512, 256, 128},
 	GeminiModelTag: {3072, 1536, 768, 256, 128},
+	"fake":         {32},
 }
 
 // SizeBytes returns the size in bytes of one vector at the given dimension,
@@ -58,11 +61,13 @@ type Question struct {
 
 // Searcher is one search of the benchmark: BM25, one model at one size, or a
 // crossover. Ranks() and SizeBytes() answer without asking the embedder
-// again: the vectors live in the cache.
+// again: the vectors live in the cache. SetCacheDir points the searcher's
+// cache at another directory (empty keeps the default ".cache").
 type Searcher interface {
 	Name() string
 	Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error)
 	SizeBytes() int
+	SetCacheDir(dir string)
 }
 
 // SearchResults is everything the report says about one completed searcher,
@@ -82,9 +87,18 @@ type SearchResults struct {
 // the single full vector in the cache: the size only selects the local
 // truncation applied to it.
 type embedder struct {
-	e   embed.Embedder
-	dim int
+	e        embed.Embedder
+	dim      int
+	cacheDir string // empty means ".cache" (spec 05, "Cache")
 }
+
+// SetCacheDir points the searcher's cache at another directory: tests use
+// a temporary one, the program uses ".cache/". An empty string keeps the
+// default.
+func (m *embedder) SetCacheDir(dir string) { m.cacheDir = dir }
+
+// SetCacheDir points the crossover's caches at another directory.
+func (c *crossover) SetCacheDir(dir string) { c.cacheDir = dir }
 
 // NewBM25 returns the BM25 reference searcher: it uses the title and text of
 // each document and the question without a prefix, and its size in bytes is
@@ -96,6 +110,9 @@ type bm25Searcher struct{}
 func (bm25Searcher) Name() string { return "bm25" }
 
 func (bm25Searcher) SizeBytes() int { return 0 }
+
+// SetCacheDir is a no-op: BM25 stores no vectors.
+func (bm25Searcher) SetCacheDir(string) {}
 
 func (bm25Searcher) Ranks(_ context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
 	corpus := make([]string, len(docs))
@@ -136,7 +153,7 @@ func NewEmbedding(e embed.Embedder, dim int) (Searcher, error) {
 	if !ok {
 		return nil, fmt.Errorf("eval: %s has no size %d: measured sizes are %v", e.Name(), dim, full)
 	}
-	return embedder{e: e, dim: dim}, nil
+	return &embedder{e: e, dim: dim}, nil
 }
 
 // NewCrossover returns the searcher that indexes with indexModel and asks
@@ -160,25 +177,26 @@ func NewCrossover(indexModel, queryModel embed.Embedder) Searcher {
 	if !has768(ix) || !has768(qy) {
 		return nil
 	}
-	return crossover{index: indexModel, query: queryModel}
+	return &crossover{index: indexModel, query: queryModel}
 }
 
 type crossover struct {
 	index, query embed.Embedder
+	cacheDir     string // empty means ".cache"
 }
 
-func (c crossover) Name() string {
+func (c *crossover) Name() string {
 	return "index-" + c.index.Name() + "-ask-" + c.query.Name()
 }
 
-func (c crossover) SizeBytes() int { return VectorBytes(768) }
+func (c *crossover) SizeBytes() int { return VectorBytes(768) }
 
-func (c crossover) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
+func (c *crossover) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
 	docTexts := make([]embed.Text, len(docs))
 	for i, d := range docs {
 		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
 	}
-	docVecs, err := CachedEmbed(ctx, c.index, docTexts, ".cache")
+	docVecs, err := CachedEmbed(ctx, c.index, docTexts, c.dir())
 	if err != nil {
 		return nil, fmt.Errorf("indexing with %s: %w", c.index.Name(), err)
 	}
@@ -188,7 +206,7 @@ func (c crossover) Ranks(ctx context.Context, docs []Doc, questions []Question) 
 	for i, q := range questions {
 		qTexts[i] = embed.Text{ID: q.ID, Body: q.Text, Kind: q.Kind}
 	}
-	qVecs, err := CachedEmbed(ctx, c.query, qTexts, ".cache")
+	qVecs, err := CachedEmbed(ctx, c.query, qTexts, c.dir())
 	if err != nil {
 		return nil, fmt.Errorf("asking with %s: %w", c.query.Name(), err)
 	}
@@ -197,22 +215,39 @@ func (c crossover) Ranks(ctx context.Context, docs []Doc, questions []Question) 
 	return rankRows(docs, questions, docVecs, qVecs)
 }
 
-func (m embedder) Name() string {
+func (m *embedder) Name() string {
 	return fmt.Sprintf("%s-%d", m.e.Name(), m.dim)
 }
 
-func (m embedder) SizeBytes() int {
+// dir returns the cache directory of the searcher: cacheDir or the default
+// ".cache" (spec 05, "Cache": .cache/ for testdata/).
+func (m *embedder) dir() string {
+	if m.cacheDir == "" {
+		return ".cache"
+	}
+	return m.cacheDir
+}
+
+// dir returns the cache directory of the crossover.
+func (c *crossover) dir() string {
+	if c.cacheDir == "" {
+		return ".cache"
+	}
+	return c.cacheDir
+}
+
+func (m *embedder) SizeBytes() int {
 	return VectorBytes(sizes[m.e.Name()][0])
 }
 
-func (m embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
+func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
 	full := m.dim
 
 	docTexts := make([]embed.Text, len(docs))
 	for i, d := range docs {
 		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
 	}
-	docVecs, err := CachedEmbed(ctx, m.e, docTexts, ".cache")
+	docVecs, err := CachedEmbed(ctx, m.e, docTexts, m.dir())
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +257,7 @@ func (m embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) (
 	for i, q := range questions {
 		qTexts[i] = embed.Text{ID: q.ID, Body: q.Text, Kind: q.Kind}
 	}
-	qVecs, err := CachedEmbed(ctx, m.e, qTexts, ".cache")
+	qVecs, err := CachedEmbed(ctx, m.e, qTexts, m.dir())
 	if err != nil {
 		return nil, err
 	}
