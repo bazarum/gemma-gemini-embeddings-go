@@ -62,6 +62,17 @@ dato se desvía.
    romperían la unicidad y el propio test fallaría). El test comprueba la
    existencia del puntero y que su destino coincide con la etiqueta del grupo,
    no que el `id` de la pregunta coincida con el suyo.
+6. **Criterios de revisión: grep a código ejecutable y cifras recalculadas.**
+   Un `grep -c` de ausencia («el código no contiene la igualdad X», esperado
+   0) no es fiable sobre el fichero fuente completo: también matchea los
+   comentarios que documentan que la regla no se exige, y devuelve falso
+   positivo. El patrón de ausencia debe apuntar a código ejecutable (la
+   aserción del test, no el texto del fichero), o el resultado interpretarse
+   línea a línea. Y toda cifra fijada en un criterio se valida
+   aritméticamente contra la spec citada y contra el propio criterio antes de
+   fijarla: si el criterio dice «7 por grupo» en 4 grupos, el total es 7×4=28;
+   un total incompatible («42 en total») delata una cifra fijada sin recalcular
+   y debe corregirse contra la spec, no contra el dato.
 
 ## Evidencia
 
@@ -90,6 +101,17 @@ dato se desvía.
   `efabc87`) con `TestQueriesHaveRequiredFields` sin ninguna igualdad y sus
   comentarios de las líneas 105 y 107 que documentan que la igualdad no se
   exige porque los punteros pueden repetirse.
+- Regla 6 (grep de ausencia y cifra sin recalcular), misma tarea 07:
+  `stream-1/07.md` criterios del `[juez]` (línea 55: grep de igualdad → 0 y
+  «42» `literal`) y su Evidence de veredicto APROBADO (línea 56, desviaciones
+  1 y 2 a favor); Restricciones línea 24 («42 en total», incompatible con sus
+  propios «7 por grupo»); spec `docs/specs/03-medicion.md` línea 37 («En cada
+  grupo, 7 usan palabras del texto…»). Producto commiteado:
+  `grep -c 'answer_id == group_id\|id == answer_id' internal/queries/queries_test.go`
+  (commit `efabc87`) devuelve 2, no 0, porque matchea los comentarios de las
+  líneas 4 y 105 que documentan que la igualdad NO se exige; y
+  `grep -c '"style": "literal"' testdata/queries.jsonl` (commit `ec32886`)
+  devuelve 28 = 7×4, no 42.
 
 ## Referencias
 
