@@ -5,8 +5,9 @@ metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: pitfall
   marcas:
+    - {id: 336e364a6861, tipo: mencion, loop: 0, fecha: 2026-12-26T10:56:44.772699Z, objetivo: build-the-embeddings-search-example-buil, tarea: "09"}
     - {id: 9c6251c6df81, tipo: mencion, loop: 0, fecha: 2026-12-26T10:56:29.025801Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/09}
-  ultima_marca: 2026-12-26T10:56:29.025801Z
+  ultima_marca: 2026-12-26T10:56:44.772699Z
   ultimo_uso_loop: 0
 ---
 
