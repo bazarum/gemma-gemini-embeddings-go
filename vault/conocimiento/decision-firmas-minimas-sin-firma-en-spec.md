@@ -4,6 +4,10 @@ description: "Consultar cuando la spec nombre símbolos (funciones, tipos) sin f
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: decision
+  marcas:
+    - {id: 3a3e2282b325, tipo: mencion, loop: 0, fecha: 2026-12-26T10:25:50.482501Z, objetivo: build-the-embeddings-search-example-buil, tarea: "03"}
+  ultima_marca: 2026-12-26T10:25:50.482501Z
+  ultimo_uso_loop: 0
 ---
 
 # Firmas mínimas cuando la spec solo nombra símbolos
