@@ -1,22 +1,24 @@
 ---
 name: pitfalls-literalidad-y-fuente-unica-de-literales
-description: "Consultar antes de copiar literales de prefijo en documentos o código: los literales se copian al pie de la letra de la spec 02, viven en una sola fuente designada (internal/embed) y toda ambigüedad se declara como pregunta, nunca se reinterpretada."
+description: "Consultar antes de copiar cualquier literal normativo (prefijos, corpus, queries) en documentos o código: se copia al pie de la letra de su fuente única designada (spec 02 e internal/embed para prefijos, testdata/sources/ para el corpus) y se verifica con grep -F o test de subcadena, nunca se reescribe."
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: pitfall
   marcas:
     - {id: 36dd80c31a1d, tipo: mencion, loop: 0, fecha: 2026-12-26T10:14:50.22348Z, objetivo: "02. Prefijos literalmente según spec 02", tarea: stream-1/02}
     - {id: 507a915a3743, tipo: mencion, loop: 0, fecha: 2026-12-26T10:15:05.606693Z, objetivo: build-the-embeddings-search-example-buil, tarea: "02"}
-  ultima_marca: 2026-12-26T10:15:05.606693Z
+    - {id: e648cdece2d9, tipo: mencion, loop: 0, fecha: 2026-12-26T10:43:38.114911Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/08}
+  ultima_marca: 2026-12-26T10:43:38.114911Z
   ultimo_uso_loop: 0
 ---
 
-# Literalidad y fuente única de los literales de prefijo
+# Literalidad y fuente única de los literales
 
 Pitfall destilado de la tarea «02. Prefijos literalmente según spec 02»
 (`stream-1/02`), tras las dos correcciones de literalidad registradas en su
 sección «Objeciones de <sabio>» y la designación de fuente única anticipada en
-`stream-1/01`.
+`stream-1/01`. La regla se generalizó tras la review de la tarea 08: la
+misma literalidad rige todo literal normativo, no solo los prefijos.
 
 ## El problema (P1)
 
@@ -54,6 +56,23 @@ y rompe el criterio A5, que exige el texto exacto que recibe cada modelo.
    `vault/conocimiento/embed-contrato-y-prefijos.md` (commit 192dd6d) declara la
    pregunta `{content}`/`{contenido}` en `## Pregunta investigada` y la resuelve
    en `## Conclusión` con el literal `{content}` tal como lo escribe la spec.
+4. **Regla transversal (P1, review de 08).** Todo literal normativo —prefijos,
+   textos del corpus, queries— se copia de una fuente única designada y se
+   verifica con `grep -F` o un test de subcadena; nunca se reescribe:
+   - Corpus: `testdata/corpus.jsonl` solo contiene texto copiado palabra por
+     palabra de `testdata/sources/`; nada de escribir, traducir, corregir ni
+     descargar (regla de AGENTS.md; criterio de extracción de `stream-1/06`).
+     La verificación es el test de subcadena `TestCorpusTextIsLiteralInSource`
+     en `internal/corpus/corpus_test.go`: cada `text` debe aparecer literal en
+     el fichero que declara su campo `file`.
+   - Prefijos: fuente designada `internal/embed` y tabla «Prefijos» de la spec
+     02, como arriba (regla 1).
+
+   El mismo criterio divergente se repitió reincidente en tres tareas antes de
+   generalizarse: 01 (riesgo de divergencia de literales entre documentos, con
+   la designación de fuente única y la verificación `grep -F` del juez), 02
+   (happy path con un prefijo no literal de la spec 02) y 06 (corpus que
+   cualquiera podría «mejorar» reescribiéndolo).
 
 ## Evidencia
 
@@ -70,6 +89,17 @@ y rompe el criterio A5, que exige el texto exacto que recibe cada modelo.
   57: la tarea designa el código de `internal/embed` como fuente única de los
   literales de prefijo, y la objeción de divergencia con modelos/01 quedó
   corregida con esa designación.
+- `internal/embed/embedder.go` (commit 05f1114): el stub `prefix` cita los
+  literales de la tabla «Prefijos» de `docs/specs/02-arquitectura.md` (línea
+  38): el producto del worktree ya trata la spec como fuente única de los
+  prefijos.
+- `plan/build-the-embeddings-search-example-buil/stream-1/06.md`, líneas 9, 25
+  y 51: el corpus se copia literal de `testdata/sources/`, con la regla de
+  AGENTS.md como fuente y `TestCorpusTextIsLiteralInSource` como verificación
+  de subcadena.
+- `AGENTS.md`, línea 26: `testdata/corpus.jsonl` solo contiene texto copiado
+  word for word de `testdata/sources/`; nunca se escribe, traduce, corrige ni
+  descarga texto.
 
 ## Referencias
 
