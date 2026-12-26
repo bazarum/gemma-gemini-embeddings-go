@@ -258,6 +258,12 @@ func runBench(args []string) error {
 			break
 		}
 	}
+	// Without -allow-cloud the embedders are never built: the privacy
+	// warning already said Gemini was skipped (criterion B5), so no
+	// client, credential or request happens for it either.
+	if geminiSkipped {
+		list = removeModel(list, modelGemini)
+	}
 
 	// The vector cache goes inside -out for a collection that is not
 	// testdata (spec 04); testdata keeps the default ".cache/" (spec 05).
@@ -444,6 +450,17 @@ func runBench(args []string) error {
 	}
 	fmt.Printf("wrote %s/results.json and %s/summary.md\n", outDir, outDir)
 	return nil
+}
+
+// removeModel returns list without the given model name.
+func removeModel(list []string, name string) []string {
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		if v != name {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // parseModels parses and validates the -models list.
@@ -652,10 +669,15 @@ func httpGetJSON(url string) (map[string]any, error) {
 	return out, nil
 }
 
-// newEmbedder builds the embedder for a model name, with the actionable
+// newEmbedder is the embedder factory used by the subcommands. It is a
+// variable so a test can swap it and inject a test Gemini client (criterion
+// B5); production only ever assigns the buildEmbedder function below.
+var newEmbedder = buildEmbedder
+
+// buildEmbedder builds the embedder for a model name, with the actionable
 // errors of criteria A6 and A7: a missing GEMINI_API_KEY fails before any
 // request, and the Ollama errors say which command to run.
-func newEmbedder(model string) (embed.Embedder, error) {
+func buildEmbedder(model string) (embed.Embedder, error) {
 	switch model {
 	case modelGemma:
 		return embed.NewOllama(), nil
