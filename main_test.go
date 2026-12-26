@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"gemma-gemini-embeddings-go/internal/embed"
+	"gemma-gemini-embeddings-go/internal/eval"
+	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // All tests in this file use the fake embedder and httptest only: no
@@ -274,10 +276,6 @@ func TestOllamaErrorUnreachable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	addr := srv.URL
 	srv.Close() // nothing listens on addr now
-	_, err := cosine(nil, []float32{1})
-	if err == nil {
-		t.Fatal("cosine(nil, x) ended without error")
-	}
 	// Build the error the Ollama client produces on a refused connection.
 	_, dialErr := http.Get(addr + "/api/embed")
 	if dialErr == nil {
@@ -302,21 +300,27 @@ func TestOllamaErrorModelMissing(t *testing.T) {
 	}
 }
 
-// TestRankAndCosine checks the ranking math on hand-computed vectors:
-// scores sorted descending with stable ranks, and cosine errors on
-// mismatched sizes.
-func TestRankAndCosine(t *testing.T) {
-	docs := []doc{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}, {ID: "c", Title: "C"}}
-	// Hand-computed: a is identical to the query (1.0), b is orthogonal
-	// (0.0), c is opposite (-1.0).
-	vectors := [][]float32{{1, 0}, {0, 1}, {-1, 0}}
+// TestRankDocsAndCosine checks the shared ranking on hand-computed
+// vectors: scores sorted descending with stable ranks, and cosine errors
+// on mismatched sizes. Two documents with identical vectors keep distinct
+// ranks in collection order (criterion C8).
+func TestRankDocsAndCosine(t *testing.T) {
+	ids := []string{"a", "b", "c", "d"}
+	titles := []string{"A", "B", "C", "D"}
+	// Hand-computed: a is identical to the query (1.0), d matches a
+	// (1.0, later in the collection), b is orthogonal (0.0), c is
+	// opposite (-1.0).
+	vecs := [][]float32{{1, 0}, {0, 1}, {-1, 0}, {1, 0}}
 	qv := []float32{1, 0}
-	hits := rank(docs, vectors, qv, 3)
-	if len(hits) != 3 {
-		t.Fatalf("got %d hits, want 3", len(hits))
+	hits, err := eval.RankDocs(ids, titles, vecs, qv, 4)
+	if err != nil {
+		t.Fatalf("RankDocs: %v", err)
 	}
-	want := []string{"a", "b", "c"}
-	wantScores := []float64{1.0, 0.0, -1.0}
+	if len(hits) != 4 {
+		t.Fatalf("got %d hits, want 4", len(hits))
+	}
+	want := []string{"a", "d", "b", "c"}
+	wantScores := []float64{1.0, 1.0, 0.0, -1.0}
 	for i, h := range hits {
 		if h.ID != want[i] || h.Rank != i+1 {
 			t.Errorf("hit %d = %+v, want id %s rank %d", i, h, want[i], i+1)
@@ -325,25 +329,31 @@ func TestRankAndCosine(t *testing.T) {
 			t.Errorf("hit %d score = %v, want %v", i, h.Score, wantScores[i])
 		}
 	}
-	if _, err := cosine([]float32{1, 2}, []float32{1}); err == nil {
+	if _, err := vector.Cosine([]float32{1, 2}, []float32{1}); err == nil {
 		t.Error("cosine of different sizes ended without error")
 	}
-	if _, err := cosine(nil, nil); err == nil {
+	if _, err := vector.Cosine(nil, nil); err == nil {
 		t.Error("cosine of empty vectors ended without error")
 	}
 }
 
-// TestBestRank checks that the answer position is found by similarity.
-func TestBestRank(t *testing.T) {
-	docVecs := [][]float32{{1, 0}, {0, 1}, {1, 1}}
-	answer := docVecs[2]
+// TestRankRankOfDoc checks that the answer position is found by
+// document identifier, never by comparing vectors (criterion C8).
+func TestRankRankOfDoc(t *testing.T) {
+	ids := []string{"a", "b", "c", "d"}
+	// Vectors: a: 1.0, b: 0.0, c: ~0.707, d matches c (identical
+	// vectors).
+	vecs := [][]float32{{1, 0}, {0, 1}, {1, 1}, {1, 1}}
 	qv := []float32{1, 0}
-	// a: 1.0, b: 0.0, c: ~0.707 -> order a, c, b; answer c is rank 2.
-	if r := bestRank(docVecs, qv, answer); r != 2 {
-		t.Errorf("bestRank = %d, want 2", r)
+	// Order a, c, d, b: answer c is rank 2, answer d is rank 3.
+	if r, err := eval.RankRankOfDoc(ids, vecs, qv, "c"); err != nil || r != 2 {
+		t.Errorf("RankRankOfDoc(c) = %d, %v; want 2, nil", r, err)
 	}
-	if r := bestRank(docVecs, qv, []float32{9, 9}); r != 0 {
-		t.Errorf("bestRank of unknown answer = %d, want 0", r)
+	if r, err := eval.RankRankOfDoc(ids, vecs, qv, "d"); err != nil || r != 3 {
+		t.Errorf("RankRankOfDoc(d) = %d, %v; want 3, nil", r, err)
+	}
+	if r, err := eval.RankRankOfDoc(ids, vecs, qv, "zzz"); err != nil || r != 0 {
+		t.Errorf("RankRankOfDoc(zzz) = %d, %v; want 0, nil", r, err)
 	}
 }
 

@@ -67,6 +67,14 @@ func newValue(v float32) ollamaValue {
 // ollamaModel is the full model tag, so results are repeatable.
 const ollamaModel = "embeddinggemma-2:270m-q8_0-text"
 
+// ollamaBatchLimit is the maximum number of texts per request, and
+// ollamaNumCtx the context window requested with options.num_ctx
+// (spec 05, "Requests").
+const (
+	ollamaBatchLimit = 32
+	ollamaNumCtx     = 8192
+)
+
 // Ollama is an Embedder backed by a local Ollama server.
 type Ollama struct {
 	host   string
@@ -90,9 +98,14 @@ func NewOllama() *Ollama {
 func (o *Ollama) Name() string { return ollamaModel }
 
 type ollamaRequest struct {
-	Model    string   `json:"model"`
-	Prompt   []string `json:"input"`
-	Truncate bool     `json:"truncate"`
+	Model    string         `json:"model"`
+	Prompt   []string       `json:"input"`
+	Truncate bool           `json:"truncate"`
+	Options  *ollamaOptions `json:"options,omitempty"`
+}
+
+type ollamaOptions struct {
+	NumCtx int `json:"num_ctx"`
 }
 
 type ollamaResponse struct {
@@ -101,24 +114,34 @@ type ollamaResponse struct {
 }
 
 // Embed implements Embedder: it serializes each text with the package prefix
-// function, POSTs /api/embed with truncate:false, and validates every vector.
+// function and POSTs /api/embed in batches of at most ollamaBatchLimit
+// texts, each with truncate:false and options.num_ctx 8192. The vectors of a
+// batch keep the order of its texts, and a failed batch is reported with the
+// batch number and the IDs of its texts, never their content.
 func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
+	return embedBatches(ctx, o, texts, ollamaBatchLimit)
+}
+
+// embedBatch POSTs one batch of at most ollamaBatchLimit texts to
+// /api/embed and validates its vectors. A failure is reported with the
+// 1-based batch number and the IDs of its texts.
+func (o *Ollama) embedBatch(ctx context.Context, batch int, texts []Text) ([][]float32, error) {
 	prompts := make([]string, len(texts))
 	for i, t := range texts {
 		prompts[i] = TextString(t)
 	}
-	body, err := json.Marshal(ollamaRequest{Model: ollamaModel, Prompt: prompts, Truncate: false})
+	body, err := json.Marshal(ollamaRequest{Model: ollamaModel, Prompt: prompts, Truncate: false, Options: &ollamaOptions{NumCtx: ollamaNumCtx}})
 	if err != nil {
-		return nil, fmt.Errorf("embed: serialize request: %w", err)
+		return nil, batchErr(batch, texts, fmt.Errorf("serialize request: %w", err))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.host+"/api/embed", bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("embed: build request: %w", err)
+		return nil, batchErr(batch, texts, fmt.Errorf("build request: %w", err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := o.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("embed: POST /api/embed: %w", err)
+		return nil, batchErr(batch, texts, fmt.Errorf("POST /api/embed: %w", err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -127,26 +150,26 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 		var fail ollamaResponse
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if json.Unmarshal(data, &fail) == nil && fail.Error != "" {
-			return nil, fmt.Errorf("embed: POST /api/embed: status %d: %s", resp.StatusCode, fail.Error)
+			return nil, batchErr(batch, texts, fmt.Errorf("POST /api/embed: status %d: %s", resp.StatusCode, fail.Error))
 		}
-		return nil, fmt.Errorf("embed: POST /api/embed: unexpected status %d", resp.StatusCode)
+		return nil, batchErr(batch, texts, fmt.Errorf("POST /api/embed: unexpected status %d", resp.StatusCode))
 	}
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("embed: read response: %w", err)
+		return nil, batchErr(batch, texts, fmt.Errorf("read response: %w", err))
 	}
 	// NaN, Infinity and -Infinity are not valid JSON, so they are restored
 	// to quoted strings before decoding; ollamaValue turns the strings back
 	// into float values (see restoreNonStandardNumbers).
 	var out ollamaResponse
 	if err := json.Unmarshal(restoreNonStandardNumbers(respBody), &out); err != nil {
-		return nil, fmt.Errorf("embed: decode response: %w", err)
+		return nil, batchErr(batch, texts, fmt.Errorf("decode response: %w", err))
 	}
 	if out.Error != "" {
-		return nil, fmt.Errorf("embed: server error: %s", out.Error)
+		return nil, batchErr(batch, texts, fmt.Errorf("server error: %s", out.Error))
 	}
 	if len(out.Embeddings) != len(texts) {
-		return nil, fmt.Errorf("embed: got %d vectors for %d texts", len(out.Embeddings), len(texts))
+		return nil, batchErr(batch, texts, fmt.Errorf("got %d vectors for %d texts", len(out.Embeddings), len(texts)))
 	}
 	// Each vector is checked against the text it belongs to, so the error
 	// names that text's ID (A4 of docs/specs/01-scope.md).
@@ -157,16 +180,16 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 		for j, f := range raw {
 			v, err := f.Float32()
 			if err != nil {
-				return nil, fmt.Errorf("embed: text %q: invalid number at dimension %d", id, j)
+				return nil, batchErr(batch, texts, fmt.Errorf("text %q: invalid number at dimension %d", id, j))
 			}
 			vec[j] = v
 		}
 		if len(vec) == 0 {
-			return nil, fmt.Errorf("embed: text %q: vector is empty", id)
+			return nil, batchErr(batch, texts, fmt.Errorf("text %q: vector is empty", id))
 		}
 		for j, v := range vec {
 			if math.IsNaN(float64(v)) {
-				return nil, fmt.Errorf("embed: text %q: vector has NaN at dimension %d", id, j)
+				return nil, batchErr(batch, texts, fmt.Errorf("text %q: vector has NaN at dimension %d", id, j))
 			}
 		}
 		allZero := true
@@ -176,7 +199,7 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 			}
 		}
 		if allZero {
-			return nil, fmt.Errorf("embed: text %q: vector is all zeros", id)
+			return nil, batchErr(batch, texts, fmt.Errorf("text %q: vector is all zeros", id))
 		}
 		vectors[i] = vec
 	}

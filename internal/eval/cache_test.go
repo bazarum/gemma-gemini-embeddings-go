@@ -18,6 +18,7 @@ type countingEmbedder struct {
 	mu      sync.Mutex
 	calls   int   // number of Embed invocations
 	vectors int64 // number of vectors returned
+	asked   int   // number of texts asked in the last Embed call
 }
 
 func (f *countingEmbedder) Name() string { return "fake" }
@@ -27,9 +28,10 @@ func (f *countingEmbedder) Embed(_ context.Context, texts []embed.Text) ([][]flo
 	defer f.mu.Unlock()
 	f.calls++
 	f.vectors += int64(len(texts))
+	f.asked = len(texts)
 	out := make([][]float32, len(texts))
-	for i := range texts {
-		out[i] = []float32{float32(len(texts[i].Body)), 1}
+	for i, t := range texts {
+		out[i] = fakeUnitVector(t.Body, 32)
 	}
 	return out, nil
 }
