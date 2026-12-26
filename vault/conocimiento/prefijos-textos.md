@@ -4,6 +4,10 @@ description: Consultar al construir o testear los prefijos de texto que reciben 
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: decision
+  marcas:
+    - {id: d89b32443828, tipo: mencion, loop: 0, fecha: 2026-12-26T10:11:27.858847Z, objetivo: build-the-embeddings-search-example-buil, tarea: "01"}
+  ultima_marca: 2026-12-26T10:11:27.858847Z
+  ultimo_uso_loop: 0
 ---
 
 ## Pregunta investigada
