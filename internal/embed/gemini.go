@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"google.golang.org/genai"
+
+	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // Gemini client configuration, per the "Gemini Embedding 2" section of
@@ -126,7 +128,7 @@ func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, 
 	for i, emb := range resp.Embeddings {
 		v, err := validEmbedding(emb.Values)
 		if err != nil {
-			return nil, fmt.Errorf("embed: gemini vector %d: %w", i, err)
+			return nil, fmt.Errorf("embed: gemini vector %d (%s): %w", i, texts[i].ID, err)
 		}
 		vectors[i] = truncateLocal(v)
 	}
@@ -158,7 +160,8 @@ func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.C
 	return resp, nil
 }
 
-// validEmbedding rejects empty, all-zero and NaN vectors.
+// validEmbedding rejects empty, all-zero and NaN vectors. The caller adds
+// the ID of the text to the error, so the vector error carries it (A4).
 func validEmbedding(v []float32) ([]float32, error) {
 	if len(v) == 0 {
 		return nil, errors.New("empty vector")
@@ -186,13 +189,11 @@ func textWithPrefix(t Text) string {
 	return TextString(t)
 }
 
-// truncateLocal returns the first n dimensions of v, keeping the order.
-// The truncation stays local: it does not depend on any package.
+// truncateLocal returns the first geminiOutDims dimensions of v, re-
+// normalized to unit length in the same call (A2), by reusing
+// vector.Truncate. The truncation stays local: internal/vector is pure.
 func truncateLocal(v []float32) []float32 {
-	if len(v) <= geminiOutDims {
-		return v
-	}
-	return v[:geminiOutDims]
+	return vector.Truncate(v, geminiOutDims)
 }
 
 // isRetryableGeminiErr reports whether err came from a 429 or 5xx response.

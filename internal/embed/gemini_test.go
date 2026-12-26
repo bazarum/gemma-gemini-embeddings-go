@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"google.golang.org/genai"
+
+	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // All tests in this file run against a fake server (httptest): no network,
@@ -94,7 +96,8 @@ func fmtFloats(v []float32) string {
 }
 
 // applyResponseToEmbed mirrors the response handling of Embed: one vector
-// per Content in order, each vector checked and truncated locally.
+// per Content in order, each vector checked and truncated locally with
+// vector.Truncate (re-normalized, A2).
 func applyResponseToEmbed(resp *genai.EmbedContentResponse, texts []Text) ([][]float32, error) {
 	if resp == nil || len(resp.Embeddings) != len(texts) {
 		return nil, fmt.Errorf("embed: gemini returned %d vectors for %d texts", len(resp.Embeddings), len(texts))
@@ -111,8 +114,8 @@ func applyResponseToEmbed(resp *genai.EmbedContentResponse, texts []Text) ([][]f
 }
 
 // TestEmbedTruncatesTo768 checks that a 3.072-position vector is truncated
-// locally to the first 768 positions, in order, and that the fake server
-// was asked for exactly 3.072 dimensions in every request entry.
+// locally to the first 768 positions and re-normalized (A2), and that the
+// fake server was asked for exactly 3.072 dimensions in every request entry.
 func TestEmbedTruncatesTo768(t *testing.T) {
 	const requests = 3
 	full := validVector(3072)
@@ -153,9 +156,10 @@ func TestEmbedTruncatesTo768(t *testing.T) {
 		if len(got) != 768 {
 			t.Fatalf("vector %d: len = %d, want 768", i, len(got))
 		}
+		want := vector.Truncate(full, 768)
 		for j := 0; j < 768; j++ {
-			if got[j] != full[j] {
-				t.Fatalf("vector %d: position %d = %g, want %g (order changed)", i, j, got[j], full[j])
+			if got[j] != want[j] {
+				t.Fatalf("vector %d: position %d = %g, want %g (truncated + re-normalized, in order)", i, j, got[j], want[j])
 			}
 		}
 	}
