@@ -54,6 +54,11 @@ const (
 // Only its presence is checked here; the value is never printed.
 const geminiKeyEnv = "GEMINI_API_KEY"
 
+// geminiService is the cloud service the -allow-cloud warning names before
+// any text would be sent to Gemini (spec 04, "Privacy"). It is a service
+// name, never a credential.
+const geminiService = "the Gemini API"
+
 // defaultOllamaHost is the Ollama base URL used when OLLAMA_HOST is unset;
 // it mirrors internal/embed.NewOllama and only feeds error messages.
 const defaultOllamaHost = "http://localhost:11434"
@@ -113,6 +118,10 @@ type benchResult struct {
 	HitsAt5  int              `json:"hits_at_5"`
 	MRRSum   float64          `json:"mrr_sum"`
 	PerGroup map[string]group `json:"per_group"`
+	// Omitted names the searches that were skipped for want of consent:
+	// with -data and no -allow-cloud, the report says Gemini was omitted
+	// (spec 04, B5). It holds identifiers only, never texts.
+	Omitted []string `json:"omitted,omitempty"`
 }
 
 // group counts hits per question group, always as counts (spec 03).
@@ -148,10 +157,13 @@ func main() {
 func usage(w *os.File) {
 	fmt.Fprint(w, `usage:
   go run . search -model <gemma|gemini|fake> [-k N] "question"
-  go run . bench [-model <gemma|gemini|fake>] [-data DIR] [-out DIR]
+  go run . bench [-model <gemma|gemini|fake>] [-data DIR] [-out DIR] [-allow-cloud]
 
-  -data DIR   folder with corpus.jsonl and queries.jsonl (testdata/ by default)
-  -out DIR    output folder (results/ by default; required with -data)
+  -data DIR     folder with corpus.jsonl and queries.jsonl (testdata/ by default)
+  -out DIR      output folder (results/ by default; required with -data)
+  -allow-cloud  consent to send texts to the cloud: without it and with -data,
+                bench warns how many texts would go to which service and
+                omits Gemini (BM25 and Gemma are still measured)
 
 models:
   gemma   EmbeddingGemma 2 through a local Ollama server
@@ -212,6 +224,7 @@ func runBench(args []string) error {
 	model := fs.String("model", modelFake, "embedding model: gemma, gemini or fake")
 	dataDir := fs.String("data", "", "collection folder with corpus.jsonl and queries.jsonl ("+defaultDataDir+" by default)")
 	outDir := fs.String("out", "", "output folder ("+defaultResults+" by default)")
+	allowCloud := fs.Bool("allow-cloud", false, "consent to send texts to the cloud; without it and with -data, Gemini is omitted")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -245,7 +258,31 @@ func runBench(args []string) error {
 	// of its best chunk (spec 04, "Long texts"). The program never chunks;
 	// it receives the chunks ready-made.
 	docs = dedupDocs(docs)
-	emb, err := newEmbedder(modelName(*model))
+
+	// Cloud consent (spec 04, "Privacy", B5): with -data and no
+	// -allow-cloud, bench warns how many texts would go to which service
+	// and stops before any Gemini client exists; Gemini is omitted and
+	// BM25 and Gemma are still measured. The check runs here, before the
+	// embedder is built, so no Gemini client is ever created without
+	// consent.
+	omitted := []string(nil)
+	chosen := modelName(*model)
+	if *dataDir != "" && !*allowCloud {
+		omitted = append(omitted, modelGemini)
+		noun := "questions"
+		if len(queries) == 1 {
+			noun = "question"
+		}
+		fmt.Printf("-data without -allow-cloud: %d texts (%d documents + %d %s) would be sent to %s (%s). Nothing is sent without -allow-cloud; %s is omitted from this report.\n",
+			len(docs)+len(queries), len(docs), len(queries), noun, geminiService, geminiModelTag, modelGemini)
+		if chosen == modelGemini {
+			// The requested model is the cloud one: measure the local
+			// searchers instead (BM25 and Gemma) and note the omission.
+			chosen = modelGemma
+		}
+	}
+
+	emb, err := newEmbedder(chosen)
 	if err != nil {
 		return err
 	}
@@ -269,6 +306,7 @@ func runBench(args []string) error {
 		Docs:     len(docs),
 		Queries:  len(queries),
 		PerGroup: map[string]group{},
+		Omitted:  omitted,
 	}
 	for i, q := range queries {
 		r, err := eval.RankRankOfDoc(ids, docVecs, vectors[len(docs)+i], q.AnswerID)
@@ -326,6 +364,9 @@ func writeResults(res benchResult, outDir string) error {
 	for _, g := range groups {
 		c := res.PerGroup[g]
 		fmt.Fprintf(&sb, "| %s | %d | %d | %d |\n", g, c.HitsAt1, c.HitsAt5, c.Questions)
+	}
+	for _, m := range res.Omitted {
+		fmt.Fprintf(&sb, "\n%s was omitted: %s without -allow-cloud.\n", m, "-data")
 	}
 	if err := os.WriteFile(filepath.Join(outDir, summaryFile), []byte(sb.String()), 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", summaryFile, err)

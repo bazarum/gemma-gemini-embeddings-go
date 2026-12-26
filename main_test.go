@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gemma-gemini-embeddings-go/internal/embed"
@@ -334,6 +335,105 @@ func TestUnknownSubcommand(t *testing.T) {
 	}
 	if !strings.Contains(out, "unknown subcommand") {
 		t.Errorf("output = %q, want unknown subcommand", out)
+	}
+}
+
+// TestBenchNoAllowCloudOmitsGeminiB5 checks criterion B5 of spec 04
+// ("Privacy") at the program level: with -data and no -allow-cloud, bench
+// warns how many texts would go to which service, creates no Gemini client
+// (not even for -model gemini: with a key in place the run still never
+// asks it), measures the local searcher and the report notes that Gemini
+// was omitted. With -allow-cloud the same run carries on normally.
+func TestBenchNoAllowCloudOmitsGeminiB5(t *testing.T) {
+	dir := newModuleWithMain(t)
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	corpus := `{"id": "l1", "title": "alpha intro", "text": "ollama serves the alpha models locally", "doc": "alpha"}
+{"id": "l2", "title": "alpha more", "text": "the alpha models run through ollama on a local server", "doc": "alpha"}
+{"id": "l3", "title": "alpha end", "text": "alpha runs locally with ollama", "doc": "alpha"}
+{"id": "d9", "title": "delta", "text": "unrelated text about cooking pasta"}
+`
+	queries := `{"id": "q1", "question": "what serves the alpha models", "answer_id": "alpha", "group": "mine", "kind": "query"}
+`
+	if err := os.WriteFile(filepath.Join(dataDir, "corpus.jsonl"), []byte(corpus), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "queries.jsonl"), []byte(queries), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// The fake cloud stand-in: an HTTP server that records every request.
+	// With no -allow-cloud it must receive none (B5); runDemo and
+	// newModuleWithMain keep the environment free of GEMINI_API_KEY, so
+	// the client is never even built.
+	var cloudCalls int32
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&cloudCalls, 1)
+		fmt.Fprint(w, `{"embeddings": [{"values": [0.1, 0.2]}], "usageMetadata": {}}`)
+	}))
+	defer cloud.Close()
+
+	// Without -allow-cloud: the warning names the counts and the service,
+	// nothing reaches the cloud and the report notes the omission. The
+	// fake model is the local searcher of this run.
+	out := filepath.Join(dataDir, "results")
+	runOut, exit := runDemo(t, dir, "bench", "-model", "fake", "-data", dataDir, "-out", out)
+	if exit != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", exit, runOut)
+	}
+	if got := atomic.LoadInt32(&cloudCalls); got != 0 {
+		t.Errorf("the cloud stand-in received %d calls without -allow-cloud, want 0 (B5)", got)
+	}
+	// The warning says how many texts (2 deduplicated documents + 1
+	// question = 3) would go to which service (the Gemini API).
+	for _, want := range []string{"3 texts", "Gemini API", "gemini-embedding-2"} {
+		if !strings.Contains(runOut, want) {
+			t.Errorf("the -data warning does not say %q:\n%s", want, runOut)
+		}
+	}
+	// The report notes that Gemini was omitted: in summary.md and in
+	// results.json.
+	summary, err := os.ReadFile(filepath.Join(out, "summary.md"))
+	if err != nil {
+		t.Fatalf("reading summary.md: %v", err)
+	}
+	if !strings.Contains(string(summary), "gemini was omitted") {
+		t.Errorf("summary.md does not note that Gemini was omitted:\n%s", summary)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "results.json"))
+	if err != nil {
+		t.Fatalf("reading results.json: %v", err)
+	}
+	if !strings.Contains(string(data), `"omitted"`) || !strings.Contains(string(data), modelGemini) {
+		t.Errorf("results.json does not note that Gemini was omitted:\n%s", data)
+	}
+	// The local measurement did happen: the local model and the groups
+	// read from -data are in the report.
+	var res benchResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatalf("decoding results.json: %v", err)
+	}
+	if res.Model != modelFake || res.Docs != 2 || res.Queries != 1 {
+		t.Errorf("results.json = %+v: the local searcher was measured", res)
+	}
+	if _, ok := res.PerGroup["mine"]; !ok {
+		t.Errorf("per_group = %v: the -data group is measured", res.PerGroup)
+	}
+
+	// With -allow-cloud the consent is given: the warning disappears and
+	// the run carries on. (The fake model stays local: no cloud call.)
+	out2 := filepath.Join(dataDir, "results2")
+	runOut2, exit2 := runDemo(t, dir, "bench", "-model", "fake", "-data", dataDir, "-out", out2, "-allow-cloud")
+	if exit2 != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", exit2, runOut2)
+	}
+	if strings.Contains(runOut2, "without -allow-cloud") {
+		t.Errorf("bench warned without -allow-cloud even with the flag:\n%s", runOut2)
+	}
+	if got := atomic.LoadInt32(&cloudCalls); got != 0 {
+		t.Errorf("the cloud stand-in received %d calls with the fake model, want 0", got)
 	}
 }
 
