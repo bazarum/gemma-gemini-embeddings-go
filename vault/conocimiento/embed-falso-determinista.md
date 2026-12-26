@@ -6,7 +6,8 @@ metadata:
   tipo: interfaz
   marcas:
     - {id: 709a981c9162, tipo: mencion, loop: 0, fecha: 2026-12-26T10:47:07.79958Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/10}
-  ultima_marca: 2026-12-26T10:47:07.79958Z
+    - {id: b3888c20d010, tipo: mencion, loop: 0, fecha: 2026-12-26T10:47:18.285826Z, objetivo: build-the-embeddings-search-example-buil, tarea: "10"}
+  ultima_marca: 2026-12-26T10:47:18.285826Z
   ultimo_uso_loop: 0
 ---
 
