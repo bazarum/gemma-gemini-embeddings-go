@@ -3,6 +3,10 @@ name: informe-solo-identificadores-y-cifras
 description: "Read before changing the bench report (internal/eval/report.go) or its tests: results.json and summary.md carry only identifiers and figures — no question or document text, no titles, no file names — and their absence of testdata/ literals is verified by grepping testdata literals over the output."
 metadata:
   tipo: decision
+  marcas:
+    - {id: aa367bfa0128, tipo: mencion, loop: 0, fecha: 2026-12-26T13:32:03.127935Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "11"}
+  ultima_marca: 2026-12-26T13:32:03.127935Z
+  ultimo_uso_loop: 0
 ---
 
 # El informe solo lleva identificadores y cifras
