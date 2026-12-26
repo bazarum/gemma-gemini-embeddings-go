@@ -4,10 +4,11 @@ description: "Read before writing or debugging tests for the Gemini client with 
 metadata:
   tipo: pitfall
   marcas:
+    - {id: 19cf9d6cfdb9, tipo: mencion, loop: 0, fecha: 2026-12-26T13:14:14.190288Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: stream-1/08}
     - {id: 4f2b1ff88b6b, tipo: mencion, loop: 0, fecha: 2026-12-26T13:03:12.638051Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: stream-1/07}
     - {id: 806c227f154b, tipo: mencion, loop: 0, fecha: 2026-12-26T12:56:33.526492Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: stream-1/03}
     - {id: e3299b94b1fa, tipo: mencion, loop: 0, fecha: 2026-12-26T10:34:56.819078Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/05}
-  ultima_marca: 2026-12-26T13:03:12.638051Z
+  ultima_marca: 2026-12-26T13:14:14.190288Z
   ultimo_uso_loop: 0
 ---
 
