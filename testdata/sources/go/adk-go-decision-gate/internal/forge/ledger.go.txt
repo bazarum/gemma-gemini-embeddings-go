@@ -1,0 +1,35 @@
+// source: https://github.com/bazarum/adk-go-decision-gate/blob/26195747bbcea9adf094f8476ea3e51e94ff64a9/internal/forge/ledger.go
+package forge
+
+import "sync"
+
+// Ledger records merge integrations in memory. It is idempotent: recording
+// the same task twice does not duplicate the merge. Everything is lost when
+// the program exits. It is safe for concurrent use: ADK runs the tool calls of
+// one model turn in parallel.
+type Ledger struct {
+	mu     sync.Mutex
+	merged map[string]bool
+}
+
+// NewLedger returns an empty in-memory ledger.
+func NewLedger() *Ledger {
+	return &Ledger{merged: map[string]bool{}}
+}
+
+// Record marks the task as merged. Repeating a merge does not duplicate it.
+func (l *Ledger) Record(taskID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.merged == nil {
+		l.merged = map[string]bool{}
+	}
+	l.merged[taskID] = true
+}
+
+// Merged reports whether the task has already been merged.
+func (l *Ledger) Merged(taskID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.merged[taskID]
+}

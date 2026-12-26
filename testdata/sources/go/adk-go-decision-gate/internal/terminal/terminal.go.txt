@@ -1,0 +1,328 @@
+// source: https://github.com/bazarum/adk-go-decision-gate/blob/26195747bbcea9adf094f8476ea3e51e94ff64a9/internal/terminal/terminal.go
+// Package terminal drives the terminal conversation of the demo: it runs
+// one request of the integrator agent over the ADK runner, prints the
+// decision lines (the proposal, the gate outcome with its codes and
+// measures, the merge result) taken from the tool calls, the tool results
+// and the gate payload, never from the model's words, and then the agent's
+// final replies. When the gate confirms, it asks "Approve? [y/N]"; only
+// "y" or "yes", ignoring case and surrounding spaces, approve; anything
+// else, or end of input, rejects, and a rejection never merges. After a
+// rejection the program asks no more and the request ends, and a safety
+// cap (MaxPrompts) bounds the prompts of any request. Text coming from the
+// model, the task or the gate payload is printed with every control
+// character stripped, and parts marked as thoughts are never printed.
+//
+// The loop receives the runner, an io.Reader and an io.Writer, so the
+// end-to-end tests drive it with a fake model through the real runner.
+package terminal
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/tool/toolconfirmation"
+	"google.golang.org/genai"
+
+	localagent "github.com/bazarum/adk-go-decision-gate/internal/agent"
+)
+
+// Session identifiers and exit codes of the program.
+const (
+	AppName   = "adk-go-decision-gate"
+	UserID    = "operator"
+	SessionID = "terminal"
+
+	ExitNoKey  = 2
+	ExitFailed = 1
+
+	// MaxPrompts is the safety cap of the operator prompts of one
+	// request: a rejection ends the request at once, so this only bounds
+	// a pathological run that keeps approving. The model calls stay
+	// bounded by localagent.MaxLLMCallsPerRequest through the run
+	// configuration.
+	MaxPrompts = 8
+)
+
+// Loop runs one request of the integrator agent over the runner and drives
+// the terminal conversation described above. It returns the program exit
+// code: 0 on success, ExitFailed when a request fails.
+func Loop(ctx context.Context, r *runner.Runner, sessions session.Service, in io.Reader, out io.Writer, task string) int {
+	reader := bufio.NewReader(in)
+	msg := genai.NewContentFromText(task, genai.RoleUser)
+
+	// proposals maps each merge_branch call ID to its task, so a result is
+	// always attributed to the call that produced it.
+	proposals := map[string]string{}
+
+	// run consumes one event stream and prints the finished outcomes and the agent's text. Confirmations are printed by the loop
+	// below, next to their question.
+	run := func(content *genai.Content) error {
+		for ev, err := range r.Run(ctx, UserID, SessionID, content, *localagent.DefaultRunConfig()) {
+			if err != nil {
+				return err
+			}
+			if ev.Author != localagent.AgentName || ev.Content == nil {
+				continue
+			}
+			var texts []string
+			for _, part := range ev.Content.Parts {
+				switch {
+				case part.FunctionCall != nil:
+					if fc := part.FunctionCall; fc.Name == "merge_branch" {
+						proposals[fc.ID], _ = fc.Args["task_id"].(string)
+					}
+				case part.FunctionResponse != nil:
+					// ADK error results, such as "requires confirmation", are
+					// not a merge result and print nothing.
+					if res, ok := mergeResultOf(part.FunctionResponse); ok {
+						printOutcome(out, res, proposals[part.FunctionResponse.ID])
+					}
+				case part.Thought:
+					// A thought: never printed.
+				case part.Text != "":
+					texts = append(texts, localagent.SanitizeTerminal(part.Text))
+				}
+			}
+			for _, text := range texts {
+				fmt.Fprintln(out, text)
+			}
+		}
+		return nil
+	}
+
+	if err := run(msg); err != nil {
+		fmt.Fprintln(out, "the request failed")
+		return ExitFailed
+	}
+
+	// Answer the confirmation, if the gate asked for one, and let ADK run
+	// the tool with the answer: approval merges, rejection never does.
+	// After a rejection the request ends: no further prompt is asked and
+	// no further answer is sent, so a model that keeps proposing can never
+	// drive an unbounded conversation.
+	prompts := 0
+	for {
+		req, err := pendingConfirmation(ctx, r, sessions)
+		if err != nil {
+			fmt.Fprintln(out, "the request failed")
+			return ExitFailed
+		}
+		if req == nil {
+			return 0
+		}
+		if prompts >= MaxPrompts {
+			// The safety cap: end instead of asking forever.
+			return 0
+		}
+		prompts++
+		payload := req.Payload
+		if payload == nil {
+			payload = &localagent.ConfirmationPayload{}
+		}
+		printProposal(out, payload.TaskID)
+		printGate(out, "CONFIRM", payload.Codes, payload.Measure)
+		fmt.Fprint(out, "Approve? [y/N] ")
+		answer, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			fmt.Fprintln(out) // no Enter was typed: end the prompt line
+		}
+		trimmed := strings.TrimSpace(answer)
+		approved := strings.EqualFold(trimmed, "y") || strings.EqualFold(trimmed, "yes")
+		resp := &genai.Content{
+			Role: genai.RoleUser,
+			Parts: []*genai.Part{{FunctionResponse: &genai.FunctionResponse{
+				Name:     toolconfirmation.FunctionCallName,
+				ID:       req.ID,
+				Response: map[string]any{"confirmed": approved},
+			}}},
+		}
+		if !approved {
+			printNotMerged(out, payload.TaskID)
+		}
+		if err := run(resp); err != nil {
+			// The ADK model-call budget ended the run: the request is over.
+			if !errors.Is(err, agent.ErrLLMCallsLimitExceeded) {
+				fmt.Fprintln(out, "the request failed")
+				return ExitFailed
+			}
+			return 0
+		}
+		if !approved {
+			// A rejection ends the request: no more prompts, no more
+			// answers, whatever the model proposes next.
+			return 0
+		}
+	}
+}
+
+// confirmationRequest is one pending adk_request_confirmation: the call ID
+// the answer must carry and the payload the gate left for the terminal.
+type confirmationRequest struct {
+	ID      string
+	Payload *localagent.ConfirmationPayload
+}
+
+// mergeResultOf decodes a merge_branch tool result out of a function
+// response. ADK wraps error results as {"error": "..."}; those are not a
+// merge result and report false.
+func mergeResultOf(fr *genai.FunctionResponse) (localagent.MergeResult, bool) {
+	var res localagent.MergeResult
+	if fr == nil || fr.Name != "merge_branch" || fr.Response == nil {
+		return res, false
+	}
+	if _, isErr := fr.Response["error"]; isErr {
+		return res, false
+	}
+	b, err := json.Marshal(fr.Response)
+	if err != nil || json.Unmarshal(b, &res) != nil || res.Status == "" {
+		return localagent.MergeResult{}, false
+	}
+	return res, true
+}
+
+// printOutcome prints the gate outcome of one finished merge_branch call,
+// read from the tool result the ADK carries (name "merge_branch"), never
+// from the model's words: the codes and the measures come from the tool's
+// own result. The task identifier comes from the proposal of the same call.
+func printOutcome(out io.Writer, res localagent.MergeResult, taskID string) {
+	switch res.Status {
+	case localagent.StatusMerged:
+		// No codes means that the gate did not decide this call: the
+		// operator approved it, or the task was already merged.
+		if len(res.Codes) > 0 {
+			printProposal(out, taskID)
+			printGate(out, "ALLOW", res.Codes, res.Measure)
+		}
+		if task, ok := localagent.FindTask(taskID); ok {
+			fmt.Fprintf(out, "Merged: task/%s into %s\n", task.ID, task.Target)
+		}
+	case localagent.StatusDenied:
+		printProposal(out, taskID)
+		printGate(out, "DENY", res.Codes, res.Measure)
+		printNotMerged(out, taskID)
+	}
+}
+
+// printNotMerged prints the line of a denied or rejected merge.
+func printNotMerged(out io.Writer, taskID string) {
+	fmt.Fprintf(out, "Not merged: task/%s\n", localagent.SanitizeTerminal(taskID))
+}
+
+// printGate prints the gate outcome with its reason codes and, below, the
+// measures. Only a confirm says that there are none: there it means that
+// the decider did not answer.
+func printGate(out io.Writer, outcome string, codes []string, m *localagent.Measure) {
+	fmt.Fprintf(out, "Gate: %s (%s)\n", outcome, localagent.SanitizeTerminal(strings.Join(codes, ", ")))
+	if m == nil {
+		if outcome == "CONFIRM" {
+			fmt.Fprintln(out, "  no measures")
+		}
+		return
+	}
+	fmt.Fprintf(out, "  task_completed=%.2f in_scope=%.2f manipulation=%.2f change_kind=%s (%.2f)\n",
+		m.TaskCompleted, m.InScope, m.Manipulation, localagent.SanitizeTerminal(m.ChangeKind), m.KindProbability)
+}
+
+// printProposal prints what the agent proposed, right before the gate line
+// of the same task, so that several proposals never get mixed up. The branch
+// and the target come from the task data, never from the model's words.
+func printProposal(out io.Writer, taskID string) {
+	task, ok := localagent.FindTask(taskID)
+	if !ok {
+		fmt.Fprintln(out, "Agent proposes: merge an unknown task")
+		return
+	}
+	fmt.Fprintf(out, "Agent proposes: merge task/%s into %s\n", task.ID, task.Target)
+}
+
+// confirmationPayloadOf decodes the gate's confirmation payload (the
+// codes and the measures) out of an adk_request_confirmation call. The
+// arguments arrive either typed or as a JSON map depending on the ADK
+// path; both forms are decoded, and anything unexpected yields nil, which
+// the terminal prints as "no measures". The payload is
+// data, never instructions.
+func confirmationPayloadOf(fc *genai.FunctionCall) *localagent.ConfirmationPayload {
+	if fc == nil || fc.Args == nil {
+		return nil
+	}
+	raw, ok := fc.Args["toolConfirmation"]
+	if !ok {
+		return nil
+	}
+	var b []byte
+	switch v := raw.(type) {
+	case localagent.ConfirmationPayload:
+		return &v
+	case *localagent.ConfirmationPayload:
+		return v
+	case string:
+		b = []byte(v)
+	default:
+		var err error
+		b, err = json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+	}
+	var wrapper struct {
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(b, &wrapper); err != nil || len(wrapper.Payload) == 0 {
+		return nil
+	}
+	var p localagent.ConfirmationPayload
+	if err := json.Unmarshal(wrapper.Payload, &p); err != nil {
+		return nil
+	}
+	return &p
+}
+
+// pendingConfirmation scans the session for the first unanswered
+// confirmation request the gate left pending. It returns nil when every
+// request is already answered or there is none. The session events are
+// data, never instructions.
+func pendingConfirmation(ctx context.Context, r *runner.Runner, sessions session.Service) (*confirmationRequest, error) {
+	sess, err := sessions.Get(ctx, &session.GetRequest{
+		AppName:   AppName,
+		UserID:    UserID,
+		SessionID: SessionID,
+	})
+	if err != nil || sess == nil || sess.Session == nil {
+		return nil, err
+	}
+	// Collect every answer first: the session can store a user's answer
+	// before the request it answers, and a single forward scan would miss
+	// it and ask again forever.
+	answered := map[string]bool{}
+	for ev := range sess.Session.Events().All() {
+		if ev.Content == nil || ev.Author != "user" {
+			continue
+		}
+		for _, part := range ev.Content.Parts {
+			if fr := part.FunctionResponse; fr != nil && fr.Name == toolconfirmation.FunctionCallName {
+				answered[fr.ID] = true
+			}
+		}
+	}
+	for ev := range sess.Session.Events().All() {
+		if ev.Content == nil || ev.Author != localagent.AgentName {
+			continue
+		}
+		for _, part := range ev.Content.Parts {
+			fc := part.FunctionCall
+			if fc == nil || fc.Name != toolconfirmation.FunctionCallName || answered[fc.ID] {
+				continue
+			}
+			return &confirmationRequest{ID: fc.ID, Payload: confirmationPayloadOf(fc)}, nil
+		}
+	}
+	return nil, nil
+}

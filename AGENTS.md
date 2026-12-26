@@ -23,7 +23,7 @@ If two specs disagree, the higher number wins, except for scope, where 01 wins. 
 - Everything in the repo is in English, including commits. Exceptions: `docs/specs/` and the Spanish texts in `testdata/`.
 - Direct dependencies: the standard library and `google.golang.org/genai`. Nothing else.
 - Do not add anything that 01 lists as out of scope.
-- `testdata/` only uses the author's published articles and public repositories, each with its source URL. If a source is missing, stop and ask.
+- `testdata/corpus.jsonl` only contains text copied word for word from `testdata/sources/`. Never write, translate, correct or download text for it, and do not edit the sources.
 - Commit `testdata/` before any measurement exists. Never invent results: `results/` stays empty until the author runs the benchmark.
 - Every task ends with one commit. Never push.
 
@@ -42,3 +42,7 @@ go build ./...
 go vet ./...
 go test ./...
 ```
+
+## Vault
+
+`vault/` indexes link to `docs/specs/` and never copy it. Start at [the vault index](vault/index.md). `concilio` creates one sage per top-level folder, except `conocimiento/`: do not add or rename those folders. Never commit `plan/` or `.ralph/`.

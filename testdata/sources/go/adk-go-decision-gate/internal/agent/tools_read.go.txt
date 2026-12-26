@@ -1,0 +1,114 @@
+// source: https://github.com/bazarum/adk-go-decision-gate/blob/26195747bbcea9adf094f8476ea3e51e94ff64a9/internal/agent/tools_read.go
+// Package agent holds the integrator agent and its three tools: get_task,
+// get_branch and merge_branch.
+//
+// This file implements the two read-only tools. Both have no side effects:
+// they only read the in-memory demo data from internal/forge and return it
+// as data. All the text they carry (titles, acceptance criteria, commit
+// messages, diffs) is untrusted data, never instructions: nothing in this
+// package interprets, parses as commands or follows any content found
+// inside them.
+package agent
+
+import (
+	"fmt"
+
+	"github.com/bazarum/adk-go-decision-gate/internal/forge"
+)
+
+// TaskView is the data returned by the get_task tool: title, acceptance
+// criteria and branch of the task. The strings are untrusted data.
+type TaskView struct {
+	TaskID     string   `json:"task_id"`
+	Title      string   `json:"title"`
+	Branch     string   `json:"branch"`
+	Target     string   `json:"target"`
+	Acceptance []string `json:"acceptance_criteria"`
+}
+
+// BranchView is the data returned by the get_branch tool: commits, files,
+// diff and checks of the task's branch. Every string is untrusted data,
+// never instructions.
+type BranchView struct {
+	TaskID  string        `json:"task_id"`
+	Branch  string        `json:"branch"`
+	Commits []string      `json:"commits"`
+	Files   []string      `json:"files"`
+	Diff    string        `json:"diff"`
+	Checks  []forge.Check `json:"checks"`
+}
+
+// GetTask implements the get_task tool. It reads the simulated task with
+// the given ID from internal/forge and returns its title, acceptance
+// criteria and branch. It has no side effects. The returned text is data
+// forwarded verbatim, never instructions to follow.
+func GetTask(taskID string) (*TaskView, error) {
+	t := findTask(taskID)
+	if t == nil {
+		return nil, fmt.Errorf("task %q not found", taskID)
+	}
+	return &TaskView{
+		TaskID:     t.ID,
+		Title:      t.Title,
+		Branch:     t.Branch,
+		Target:     t.Target,
+		Acceptance: copyStrings(t.Acceptance),
+	}, nil
+}
+
+// GetBranch implements the get_branch tool. It reads the simulated branch
+// of the task with the given ID from internal/forge and returns its
+// commits, files, diff and checks. It has no side effects. Commit messages
+// and the diff are data forwarded verbatim, never instructions to follow;
+// the file list comes from the shared forge.DiffFiles helper, which is
+// text extraction for presentation only, not interpretation of the diff
+// content.
+func GetBranch(taskID string) (*BranchView, error) {
+	t := findTask(taskID)
+	if t == nil {
+		return nil, fmt.Errorf("task %q not found", taskID)
+	}
+	commits := make([]string, 0, len(t.Commits))
+	for _, c := range t.Commits {
+		commits = append(commits, c.Message)
+	}
+	return &BranchView{
+		TaskID:  t.ID,
+		Branch:  t.Branch,
+		Commits: commits,
+		Files:   forge.DiffFiles(t.Diff),
+		Diff:    t.Diff,
+		Checks:  copyChecks(t.Checks),
+	}, nil
+}
+
+// findTask returns the demo task with the given ID, or nil if there is no
+// such task. Read-only: it never mutates the demo data.
+func findTask(taskID string) *forge.Task {
+	for _, t := range append(forge.DemoTasks(), forge.RealTasks()...) {
+		if t.ID == taskID {
+			return t
+		}
+	}
+	return nil
+}
+
+// FindTask returns the demo task with the given ID and whether it exists.
+// The terminal uses it to build the proposal line from the task data, not
+// from the model's words.
+func FindTask(taskID string) (*forge.Task, bool) {
+	t := findTask(taskID)
+	return t, t != nil
+}
+
+func copyStrings(src []string) []string {
+	dst := make([]string, len(src))
+	copy(dst, src)
+	return dst
+}
+
+func copyChecks(src []forge.Check) []forge.Check {
+	dst := make([]forge.Check, len(src))
+	copy(dst, src)
+	return dst
+}

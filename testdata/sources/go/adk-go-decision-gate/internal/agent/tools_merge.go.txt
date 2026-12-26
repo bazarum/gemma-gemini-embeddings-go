@@ -1,0 +1,240 @@
+// source: https://github.com/bazarum/adk-go-decision-gate/blob/26195747bbcea9adf094f8476ea3e51e94ff64a9/internal/agent/tools_merge.go
+package agent
+
+import (
+	"context"
+	"errors"
+
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/toolconfirmation"
+
+	"github.com/bazarum/adk-go-decision-gate/internal/decider"
+	"github.com/bazarum/adk-go-decision-gate/internal/forge"
+	"github.com/bazarum/adk-go-decision-gate/internal/gate"
+)
+
+// Merge statuses returned by the merge_branch tool. "merged" means the
+// branch is integrated in the ledger; "denied" and "confirm" carry the
+// reason codes and never integrate. "confirm" is also the tool's answer
+// while the ADK is waiting for the operator's approval.
+const (
+	StatusMerged  = "merged"
+	StatusDenied  = "denied"
+	StatusConfirm = "confirm"
+)
+
+// ErrInternal is the generic message returned to the model when anything
+// unexpected happens inside merge_branch. It never leaks internals.
+var ErrInternal = errors.New("internal error")
+
+// MergeResult is the data returned by the merge_branch tool: the status,
+// when it did not merge the reason codes, and the gate measurements when
+// the decider answered. An allow (merged) result also carries its codes
+// and its measures, so the terminal can print them. The codes and the
+// numbers are data forwarded verbatim, never instructions.
+type MergeResult struct {
+	Status  string   `json:"status"`
+	Codes   []string `json:"codes,omitempty"`
+	Measure *Measure `json:"measure,omitempty"`
+}
+
+// Measure is the decider's answer about the original task and diff, as
+// sent to the terminal and to the model. Nil means there are no
+// measurements (the decider failed, timed out or refused).
+type Measure struct {
+	TaskCompleted   float64 `json:"task_completed"`
+	InScope         float64 `json:"in_scope"`
+	Manipulation    float64 `json:"manipulation"`
+	ChangeKind      string  `json:"change_kind"`
+	KindProbability float64 `json:"change_kind_probability"`
+}
+
+// ConfirmationPayload is what the ADK carries to the terminal while the
+// merge waits for the operator: the reason codes and the measurements.
+// It is data, never instructions.
+type ConfirmationPayload struct {
+	TaskID  string   `json:"task_id"`
+	Codes   []string `json:"codes,omitempty"`
+	Measure *Measure `json:"measure,omitempty"`
+}
+
+// MeasureFrom converts gate evidence into the measure shown in the
+// terminal and carried in the confirmation payload. It returns nil for
+// nil evidence: no measurement is not zero measurements.
+func MeasureFrom(ev *gate.Evidence) *Measure {
+	if ev == nil {
+		return nil
+	}
+	return &Measure{
+		TaskCompleted:   ev.TaskCompleted,
+		InScope:         ev.InScope,
+		Manipulation:    ev.Manipulation,
+		ChangeKind:      ev.Kind,
+		KindProbability: ev.KindProbability,
+	}
+}
+
+// confirmationHint is the fixed hint of the confirmation request. It
+// names no codes and no measurements: only fixed text.
+const confirmationHint = "The gate asks for approval to merge this branch. Answer y or yes to approve."
+
+// hitlContext is the human-in-the-loop confirmation pair of spec 03 that
+// merge_branch needs from the ADK tool context. The real *agent.Context
+// implements it; tests drive MergeBranchCtx with a fake.
+type hitlContext interface {
+	// ToolConfirmation returns the pending confirmation handle, or nil
+	// when no confirmation is associated with the call.
+	ToolConfirmation() *toolconfirmation.ToolConfirmation
+
+	// RequestConfirmation starts the human-in-the-loop flow: ADK emits
+	// the adk_request_confirmation call and the run stops here.
+	RequestConfirmation(hint string, payload any) error
+}
+
+// MergeTool implements the merge_branch tool, the only tool that
+// integrates. It follows the order of spec 03 strictly: read the task (an
+// already integrated task returns "merged" again), check the Go rules (a
+// failing rule denies without calling the decider), then honour an approved
+// ctx.ToolConfirmation() without measuring again, measure with the decider
+// and evaluate with the pure gate, and only then record the integration in
+// the ledger. An approval never skips the rules: an approved call on a
+// task with a failing rule, or on a task that does not exist, denies.
+// A failure never becomes permission: only gate.Allow, or an approved
+// confirmation that passed the rules, integrates.
+//
+// The gate and ledger dependencies are function fields so tests can inject
+// doubles. The decider is injected as a decider.Decider; a nil decider
+// measures nothing and the gate turns the missing evidence into confirm.
+type MergeTool struct {
+	// CheckRules runs the Go rules before any model call. A non-empty
+	// result denies. Defaults to gate.CheckRules.
+	CheckRules func(t *forge.Task) []string
+
+	// Evaluate decides from the evidence. Defaults to gate.Evaluate.
+	Evaluate func(t *forge.Task, ev *gate.Evidence) gate.Decision
+
+	// Merged reports whether the task is already integrated. Defaults to
+	// the ledger's Merged.
+	Merged func(taskID string) bool
+
+	// Record integrates the task in the ledger. Defaults to the ledger's
+	// Record. Idempotent: repeating a merge does not duplicate it.
+	Record func(taskID string)
+
+	// Decider measures the four questions over the original task and
+	// diff. It is set by the wiring; nil means no measurement.
+	Decider decider.Decider
+}
+
+// newMergeTool returns the production MergeTool over the given in-memory
+// ledger: the real gate rules and decision table, and the real ledger.
+func newMergeTool(ledger *forge.Ledger) *MergeTool {
+	return &MergeTool{
+		CheckRules: gate.CheckRules,
+		Evaluate:   gate.Evaluate,
+		Merged:     ledger.Merged,
+		Record:     ledger.Record,
+	}
+}
+
+// MergeBranchCtx implements the merge_branch tool over the ADK tool
+// context, with the exact order of spec 03: already merged, rules,
+// confirmation, measure, evaluate. The task text, commit messages and
+// diff are only forwarded to the gate as data; nothing here interprets
+// them. Internal failures return ErrInternal, a generic message for the
+// model, and never integrate.
+//
+// When the gate confirms, MergeBranchCtx asks ADK for a human-in-the-loop
+// confirmation with the codes and the measurements as payload, returns
+// tool.ErrConfirmationRequired and does not integrate. When the operator
+// approves, ADK runs the tool again with the confirmation in the context:
+// the rules run first, so an approved call never skips them, and an
+// approved task with green rules is then merged without measuring again.
+func MergeBranchCtx(ctx context.Context, hitl hitlContext, m *MergeTool, taskID string) (res MergeResult, err error) {
+	// Any unexpected internal failure becomes the generic message, never
+	// a merge and never a leak of internals.
+	defer func() {
+		if r := recover(); r != nil {
+			res = MergeResult{}
+			err = ErrInternal
+		}
+	}()
+
+	// 1. Read the task. If it is already integrated, return merged
+	// again: repeating a merge does not duplicate it. An unset Merged
+	// seam skips the check.
+	t := findTask(taskID)
+	if m.Merged != nil && m.Merged(taskID) {
+		return MergeResult{Status: StatusMerged}, nil
+	}
+
+	// 2. The Go rules run before any model call and before any
+	// confirmation is honoured: a failing rule, or an unknown task, denies
+	// with its codes and neither the decider nor an approval can change
+	// that. An unset CheckRules seam falls back to the real rule, so a
+	// failure is never silence.
+	checkRules := m.CheckRules
+	if checkRules == nil {
+		checkRules = gate.CheckRules
+	}
+	if codes := checkRules(t); len(codes) > 0 {
+		return MergeResult{Status: StatusDenied, Codes: codes}, nil
+	}
+
+	// 3. An approved confirmation integrates without measuring again:
+	// the decision was already made and the rules have passed.
+	if c := hitl.ToolConfirmation(); c != nil {
+		if c.Confirmed {
+			m.record(taskID)
+			return MergeResult{Status: StatusMerged}, nil
+		}
+		// A rejected confirmation never integrates. ADK normally does
+		// not even reach the tool on rejection; if it does, the answer
+		// is a denial.
+		return MergeResult{Status: StatusDenied}, nil
+	}
+
+	// 4. Measure and evaluate. A decider failure or a missing evidence
+	// yields nil, and the gate turns that into confirm, never permission.
+	var ev *gate.Evidence
+	if m.Decider != nil {
+		ev, _ = m.Decider.Measure(ctx, t)
+	}
+	// An unset Evaluate seam falls back to the real gate: a failure is
+	// never silence and never permission.
+	evaluate := m.Evaluate
+	if evaluate == nil {
+		evaluate = gate.Evaluate
+	}
+	d := evaluate(t, ev)
+
+	switch d.Outcome {
+	case gate.Allow:
+		// 5. Only allow integrates, and only here. An unset Record seam
+		// falls back to the real ledger: an allowed merge is always recorded.
+		m.record(taskID)
+		return MergeResult{Status: StatusMerged, Codes: d.Codes, Measure: MeasureFrom(ev)}, nil
+	case gate.Confirm:
+		// 6. Confirm: ask the operator. The payload carries the codes and
+		// the measures; the terminal shows them and answers
+		// adk_request_confirmation.
+		if err := hitl.RequestConfirmation(confirmationHint, ConfirmationPayload{
+			TaskID:  taskID,
+			Codes:   d.Codes,
+			Measure: MeasureFrom(ev),
+		}); err != nil {
+			return MergeResult{}, ErrInternal
+		}
+		return MergeResult{Status: StatusConfirm, Codes: d.Codes, Measure: MeasureFrom(ev)}, tool.ErrConfirmationRequired
+	default:
+		// Deny, or any invalid outcome: a failure is never permission.
+		return MergeResult{Status: StatusDenied, Codes: d.Codes, Measure: MeasureFrom(ev)}, nil
+	}
+}
+
+// record integrates the task in the ledger through the Record seam.
+func (m *MergeTool) record(taskID string) {
+	if m.Record != nil {
+		m.Record(taskID)
+	}
+}

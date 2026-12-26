@@ -17,9 +17,11 @@ status: draft
 | `en` | 24 | Fragmentos en inglés de otros artículos suyos ya publicados |
 | `go` | 24 | Funciones de repos públicos del autor |
 
+- Los originales están en `testdata/sources/`. Cada texto se copia literal de uno de ellos: párrafos seguidos, sin retocar, o una función completa con su comentario. Un test comprueba que aparece tal cual en su fichero.
+- No se descarga nada más ni se escribe ningún texto nuevo para la colección.
 - Un fragmento en inglés no puede ser la traducción de uno en español: habría dos respuestas correctas.
 - Nada de vaults privados, prompts de clientes ni código sin publicar.
-- Cada línea: `id`, `group`, `title`, `text`, `source` (URL).
+- Cada línea: `id`, `group`, `title`, `text`, `file` (ruta dentro de `testdata/sources/`) y `source` (la URL que figura en ese fichero). El título es el del apartado o el nombre de la función.
 
 ## Preguntas
 

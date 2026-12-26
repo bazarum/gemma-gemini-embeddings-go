@@ -1,0 +1,3 @@
+// source: https://github.com/bazarum/gemini-decision2-goland-evaluator/blob/f829af444f44f5bab026ca6121a2d4c7577adeba/internal/runner/runner.go
+// Package runner ejecuta el dataset contra los modelos configurados.
+package runner
