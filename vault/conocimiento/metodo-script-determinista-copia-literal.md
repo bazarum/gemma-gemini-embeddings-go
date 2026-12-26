@@ -4,6 +4,10 @@ description: "Consultar al producir material que se copia palabra por palabra de
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: metodologia
+  marcas:
+    - {id: 270d3dedbca1, tipo: mencion, loop: 0, fecha: 2026-12-26T10:44:55.217143Z, objetivo: build-the-embeddings-search-example-buil, tarea: "06"}
+  ultima_marca: 2026-12-26T10:44:55.217143Z
+  ultimo_uso_loop: 0
 ---
 
 # Generador determinista para material copiado palabra por palabra
