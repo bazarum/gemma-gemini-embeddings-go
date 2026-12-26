@@ -1,10 +1,24 @@
 {
+  "conocimiento/cliente-ollama-embeddings.md": {
+    "9dff920357ea": "build-the-embeddings-search-example-buil"
+  },
   "conocimiento/decision-firmas-minimas-sin-firma-en-spec.md": {
-    "3a3e2282b325": "build-the-embeddings-search-example-buil"
+    "3a3e2282b325": "build-the-embeddings-search-example-buil",
+    "a5132e367e8b": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/pitfall-json-no-estandar-ollama.md": {
+    "336e364a6861": "build-the-embeddings-search-example-buil",
+    "9c6251c6df81": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/pitfalls-genai-embedding-v1-85.md": {
+    "e3299b94b1fa": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/pitfalls-literalidad-y-fuente-unica-de-literales.md": {
     "36dd80c31a1d": "02. Prefijos literalmente según spec 02",
     "507a915a3743": "build-the-embeddings-search-example-buil",
     "e648cdece2d9": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/prefijos-textos.md": {
+    "d89b32443828": "build-the-embeddings-search-example-buil"
   }
 }

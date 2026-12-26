@@ -5,7 +5,7 @@ import "context"
 // Kind indicates the prefix format used for a text, per docs/specs/02-arquitectura.md.
 type Kind int
 
-// Kinds of text sent to the embedder.
+// Kinds of text sent to the embedder; prefix literals live in prefix.go.
 const (
 	Query     Kind = iota // question: "task: search result | query: <content>"
 	CodeQuery             // question about code: "task: code retrieval | query: <content>"
@@ -23,14 +23,4 @@ type Text struct {
 type Embedder interface {
 	Name() string
 	Embed(ctx context.Context, texts []Text) ([][]float32, error)
-}
-
-// prefix builds the text sent to the model for t, using the literal formats
-// fixed by docs/specs/02-arquitectura.md:
-//
-//	Query:     "task: search result | query: <content>"
-//	CodeQuery: "task: code retrieval | query: <content>"
-//	Document:  "title: <title> | text: <content>", with "none" when there is no title
-func prefix(t Text) string {
-	panic("no implementado")
 }
