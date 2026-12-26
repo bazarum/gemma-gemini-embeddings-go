@@ -2,6 +2,8 @@
 name: limites-lotes-bench
 description: "Read before implementing the batched embed calls of the bench phase: per-request text limits for Gemini (100) and Ollama (32), and what 132 texts mean for C1/C2."
 metadata:
+  lecturas: 1
+  ultima_lectura: 2026-12-26T13:31:31.492838Z
   tipo: referencia
   marcas:
     - {id: 8a1b6d6f8ba6, tipo: mencion, loop: 0, fecha: 2026-12-26T12:44:35.334969Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "01"}

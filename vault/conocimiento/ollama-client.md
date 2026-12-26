@@ -2,6 +2,8 @@
 name: ollama-client
 description: "Read before changing the Ollama client in internal/embed: how the /api/embed request is built and which vectors are rejected."
 metadata:
+  lecturas: 2
+  ultima_lectura: 2026-12-26T13:03:20.618406Z
   tipo: referencia
   marcas:
     - {id: 8493071a64ea, tipo: mencion, loop: 0, fecha: 2026-12-26T12:56:16.006102Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: stream-1/03}

@@ -2,6 +2,8 @@
 name: method-count-material-first
 description: "Read before fixing quantities in a task that uses frozen material (testdata/, sources): count what is really there first."
 metadata:
+  lecturas: 3
+  ultima_lectura: 2026-12-26T12:41:21.44669Z
   tipo: pitfall
   marcas:
     - {id: f0ef4e214c5c, tipo: mencion, loop: 0, fecha: 2026-12-26T10:43:36.855651Z, objetivo: build-the-embeddings-search-example-buil, tarea: "06"}

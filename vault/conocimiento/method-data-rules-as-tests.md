@@ -2,6 +2,8 @@
 name: method-data-rules-as-tests
 description: "Read when checking properties of data (limits, counts, literal text, unique ids): write them as tests that read the real file."
 metadata:
+  lecturas: 4
+  ultima_lectura: 2026-12-26T13:31:25.467258Z
   tipo: pitfall
   marcas:
     - {id: 7eb6f091629a, tipo: mencion, loop: 0, fecha: 2026-12-26T10:50:34.87763Z, objetivo: build-the-embeddings-search-example-buil, tarea: "07"}

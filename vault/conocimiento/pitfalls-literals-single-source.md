@@ -2,6 +2,8 @@
 name: pitfalls-literals-single-source
 description: "Read before copying a prefix, a collection text or a question into code or documents: copy it exactly from its single source and check it with a test."
 metadata:
+  lecturas: 12
+  ultima_lectura: 2026-12-26T12:39:45.224117Z
   tipo: pitfall
   marcas:
     - {id: 36dd80c31a1d, tipo: mencion, loop: 0, fecha: 2026-12-26T10:14:50.22348Z, objetivo: "02. Prefixes exactly as in spec 02", tarea: stream-1/02}

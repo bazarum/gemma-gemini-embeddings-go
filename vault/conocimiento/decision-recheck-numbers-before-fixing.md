@@ -2,6 +2,8 @@
 name: decision-recheck-numbers-before-fixing
 description: "Read before writing a number, a count or an equality into an acceptance criterion: work it out again from the spec and check that all the conditions can hold at once."
 metadata:
+  lecturas: 1
+  ultima_lectura: 2026-12-26T12:39:54.383881Z
   tipo: decision
   marcas:
     - {id: 1fb563aa3712, tipo: mencion, loop: 0, fecha: 2026-12-26T10:51:14.553209Z, objetivo: build-the-embeddings-search-example-buil, tarea: "07"}
