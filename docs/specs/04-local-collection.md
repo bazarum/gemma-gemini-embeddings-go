@@ -7,7 +7,7 @@ status: draft
 
 # 04. Measuring with your own collection
 
-Second phase. It is built once the first goal (A1 to A10) is finished.
+Second phase, together with [05](05-benchmark.md).
 
 ```text
 go run . bench -data ~/my-collection -out ~/my-collection/results
@@ -20,14 +20,14 @@ go run . bench -data ~/my-collection -out ~/my-collection/results
 
 ## Long texts
 
-- A line in `corpus.jsonl` can have `doc`, the identifier of the complete document. Several chunks share a `doc`, and questions point to it.
+- A line in `corpus.jsonl` can have `doc`, the identifier of the complete document. Several chunks share a `doc`, and `answer_id` points to it. Without `doc`, the document is the line itself.
 - A document takes the rank of its best chunk and counts only once. This applies to BM25 and to both models.
 - The program does not chunk: it receives the chunks ready-made.
 
 ## Privacy
 
 - The report has question identifiers and figures. Never texts, titles, file names or questions.
-- With `-data`, `bench` warns before sending anything to Gemini: how many texts and to which service. It only continues with `-allow-cloud`. Without that option it measures BM25 and Gemma.
+- With `-data`, `bench` warns before sending anything to Gemini: how many texts and to which service. It only continues with `-allow-cloud`. Without that option it measures BM25 and Gemma, and says that Gemini was skipped.
 
 ## Acceptance criteria
 

@@ -36,7 +36,7 @@ status: draft
 
 - In each group, 7 use words from the text and the others say it differently. The `style` field says which: `literal` or `paraphrase`.
 - Every question in Spanish has a `translation` field with its English version. It is there for readers: no search ever uses it, and a test checks that no model receives it.
-- They are written and frozen in a commit **before** any model runs. The author checks that each one has a single answer.
+- They are written and frozen in a commit **before** any model runs. The author reviewed them on 2026-12-26.
 
 ## What is compared
 

@@ -16,6 +16,8 @@ The specs in `docs/specs/` define the behavior. Do not edit them.
 | Packages, contracts, model calls, dependencies | [02](docs/specs/02-architecture.md) |
 | Data, metrics, how to read the results | [03](docs/specs/03-measurement.md) |
 | Second phase: your own collection | [04](docs/specs/04-local-collection.md) |
+| Second phase: finishing `bench` | [05](docs/specs/05-benchmark.md) |
+| Real measurement, only for the author | [06](docs/specs/06-real-measurement.md) |
 
 If two specs disagree, the higher number wins, except for scope, where 01 wins. If an API does not behave as a spec says, stop and report it.
 
@@ -25,7 +27,7 @@ If two specs disagree, the higher number wins, except for scope, where 01 wins. 
 - Direct dependencies: the standard library and `google.golang.org/genai`. Nothing else.
 - Do not add anything that 01 lists as out of scope.
 - `testdata/corpus.jsonl` only contains text copied word for word from `testdata/sources/`. Never write, translate, correct or download text for it, and do not edit the sources.
-- Commit `testdata/` before any measurement exists. Never invent results: `results/` stays empty until the author runs the benchmark.
+- Do not change `testdata/`: the author has reviewed and frozen the questions. Never invent results: `results/` stays empty until the author runs the benchmark.
 - Every task ends with one commit. Never push.
 
 ## Models and credentials
