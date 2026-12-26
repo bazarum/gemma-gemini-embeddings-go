@@ -4,6 +4,10 @@ description: "Consultar antes de construir o probar internal/eval con el embedde
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: interfaz
+  marcas:
+    - {id: 709a981c9162, tipo: mencion, loop: 0, fecha: 2026-12-26T10:47:07.79958Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/10}
+  ultima_marca: 2026-12-26T10:47:07.79958Z
+  ultimo_uso_loop: 0
 ---
 
 # Embedder falso determinista: Fake
