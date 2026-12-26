@@ -13,8 +13,6 @@ import (
 	"testing"
 
 	"google.golang.org/genai"
-
-	"gemma-gemini-embeddings-go/internal/vector"
 )
 
 // All tests in this file run against a fake server (httptest): no network,
@@ -23,7 +21,7 @@ import (
 // that reads the environment uses t.Setenv with a fake value.
 //
 // The tests drive the client through the same seams Embed uses —
-// embedWithRetry, validEmbedding, truncateLocal, the count check — with
+// embedWithRetry, validEmbedding, the count check — with
 // literal texts, and check the request shape and the response handling.
 
 const fakeAPIKey = "fake-key-not-a-credential"
@@ -104,12 +102,12 @@ func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
 	return vectors
 }
 
-// TestEmbedTruncatesTo768 checks that a 3.072-position vector is truncated
-// locally to the first 768 positions in order and re-normalized (A2): the
-// result must equal vector.Truncate(full, 768) and be unit-length, so the
-// test fails if the re-normalization step is removed. The fake server was
-// asked for exactly 3.072 dimensions in every request entry.
-func TestEmbedTruncatesTo768(t *testing.T) {
+// TestEmbedReturnsFull3072 checks that a 3.072-position vector comes back
+// exactly as the server sent it (spec 05, "Searches": GeminiEmbedder
+// returns the 3,072 dimensions, no local truncation; code that needs fewer
+// calls vector.Truncate). The fake server was asked for exactly 3.072
+// dimensions in every request entry.
+func TestEmbedReturnsFull3072(t *testing.T) {
 	const requests = 3
 	full := validVector(3072)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,23 +136,13 @@ func TestEmbedTruncatesTo768(t *testing.T) {
 	if len(vectors) != requests {
 		t.Fatalf("got %d vectors, want %d", len(vectors), requests)
 	}
-	want := vector.Truncate(full, 768)
 	for i, got := range vectors {
-		if len(got) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(got))
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want the full 3072 dimensions", i, len(got))
 		}
-		for j := 0; j < 768; j++ {
-			if got[j] != want[j] {
-				t.Fatalf("vector %d: position %d = %g, want %g (truncated + re-normalized, in order)", i, j, got[j], want[j])
-			}
-		}
-		if n := vector.Normalize(got); n != nil {
-			var sum float64
-			for _, x := range n {
-				sum += float64(x) * float64(x)
-			}
-			if d := math.Abs(sum - 1); d > 1e-6 {
-				t.Fatalf("vector %d: not re-normalized after truncation (sum of squares = %g)", i, sum)
+		for j := range full {
+			if got[j] != full[j] {
+				t.Fatalf("vector %d: position %d = %g, want %g (the full vector, in order)", i, j, got[j], full[j])
 			}
 		}
 	}
@@ -258,8 +246,8 @@ func TestEmbedRetriesAfter429(t *testing.T) {
 		t.Fatalf("got %d vectors, want 3", len(vectors))
 	}
 	for i, v := range vectors {
-		if len(v) != 768 {
-			t.Fatalf("vector %d: len = %d, want 768", i, len(v))
+		if len(v) != 3072 {
+			t.Fatalf("vector %d: len = %d, want the full 3072", i, len(v))
 		}
 	}
 }
@@ -405,6 +393,152 @@ func TestEmbedRequestBody(t *testing.T) {
 		if text, _ := part["text"].(string); text != want {
 			t.Errorf("request %d text = %q, want %q (prefixed, in order)", i, text, want)
 		}
+	}
+}
+
+// TestEmbedSendsAtMost100TextsPerRequest checks C1 at the client level:
+// 132 texts travel in two requests (100 then 32), the vectors keep the
+// order of the texts, and a request with more than 100 texts is rejected.
+// The fake server rejects a request with more than geminiBatchLimit texts,
+// so the old unbatched behavior fails. Each response marks its vectors
+// with the position of its request in the collection, so the concatenation
+// order is checked exactly.
+func TestEmbedSendsAtMost100TextsPerRequest(t *testing.T) {
+	texts := testTexts(132)
+	var sizes []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var parsed map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&parsed); err != nil {
+			t.Errorf("decoding request body: %v", err)
+		}
+		n := len(parsed["requests"].([]any))
+		sizes = append(sizes, n)
+		if n > geminiBatchLimit {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"code":400,"message":"too many texts","status":"INVALID_ARGUMENT"}}`)
+			return
+		}
+		// One distinguishable full vector per request: position 0 holds
+		// the request's position in the collection, the rest the pattern.
+		emb := strings.Repeat(fmt.Sprintf(`{"values":[%d,%s]},`, len(sizes), fmtFloats(validVector(3072)[1:])), n)
+		emb = strings.TrimSuffix(emb, ",")
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"embeddings":[`+emb+`]}`)
+	}))
+	defer srv.Close()
+
+	e := newGeminiTestEmbedder(t, srv)
+	vectors := embedAndApply(t, e, texts)
+
+	if len(sizes) != 2 || sizes[0] != 100 || sizes[1] != 32 {
+		t.Fatalf("request sizes = %v, want [100 32]", sizes)
+	}
+	if len(vectors) != 132 {
+		t.Fatalf("got %d vectors, want 132", len(vectors))
+	}
+	// Vectors keep the order of the texts: the marker at position 0 of
+	// vector i is 1 for the first request and 2 for the second.
+	for i, got := range vectors {
+		if len(got) != 3072 {
+			t.Fatalf("vector %d: len = %d, want the full 3072", i, len(got))
+		}
+		want := float32(1)
+		if i >= sizes[0] {
+			want = 2
+		}
+		if got[0] != want {
+			t.Fatalf("vector %d comes from request marker %g, want %g: order broken", i, got[0], want)
+		}
+	}
+}
+
+// TestEmbedBatchFailureNamesBatchAndIDs checks that a failed batch raises
+// an error naming the 1-based batch number and the IDs of its texts, and
+// never their content.
+func TestEmbedBatchFailureNamesBatchAndIDs(t *testing.T) {
+	var count int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count++
+		if count == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(batchResponse(validVector(3072), 100))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, `{"error":{"code":500,"message":"batch boom","status":"INTERNAL"}}`)
+	}))
+	defer srv.Close()
+
+	e := newGeminiTestEmbedder(t, srv)
+	texts := make([]Text, 132)
+	for i := range texts {
+		texts[i] = Text{ID: fmt.Sprintf("d-%03d", i+1), Body: fmt.Sprintf("secret body %d", i), Kind: Document}
+	}
+	_, err := e.Embed(context.Background(), texts)
+	if err == nil {
+		t.Fatal("failed second batch ended without error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "batch 2") {
+		t.Errorf("error %q does not name the failed batch", msg)
+	}
+	if !strings.Contains(msg, "d-101") || !strings.Contains(msg, "d-132") {
+		t.Errorf("error %q does not carry the IDs of the second batch", msg)
+	}
+	if strings.Contains(msg, "secret body") {
+		t.Error("error contains the content of the texts")
+	}
+	if strings.Contains(msg, fakeAPIKey) {
+		t.Error("error contains the credential value")
+	}
+}
+
+// TestEmbedAccumulatesUsageMetadata checks that the input tokens come only
+// from usageMetadata and accumulate across batches (spec 05, cost):
+// 40 tokens per batch give 80 after 2 batches; with no usageMetadata the
+// count stays 0 (the report then says "tokens not reported"), never an
+// estimate.
+func TestEmbedAccumulatesUsageMetadata(t *testing.T) {
+	embeddings := func(n int, usage bool) string {
+		emb := strings.TrimSuffix(strings.Repeat(`{"values":[1,2,3]},`, n), ",")
+		u := ""
+		if usage {
+			u = `,"usageMetadata":{"promptTokenCount":40}`
+		}
+		return `{"embeddings":[` + emb + `]` + u + `}`
+	}
+
+	newSrv := func(usage bool) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var parsed map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&parsed); err != nil {
+				t.Errorf("decoding request body: %v", err)
+			}
+			n := len(parsed["requests"].([]any))
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, embeddings(n, usage))
+		}))
+	}
+
+	// 2 batches (101 texts) with 40 tokens per response: 80 in total.
+	srv := newSrv(true)
+	defer srv.Close()
+	e := newGeminiTestEmbedder(t, srv)
+	if got := e.InputTokens(); got != 0 {
+		t.Fatalf("InputTokens before Embed = %d, want 0", got)
+	}
+	embedAndApply(t, e, testTexts(101))
+	if got := e.InputTokens(); got != 80 {
+		t.Errorf("InputTokens after 2 batches of 40 = %d, want 80 (accumulated)", got)
+	}
+
+	// No usageMetadata: the count stays 0.
+	srv = newSrv(false)
+	defer srv.Close()
+	e = newGeminiTestEmbedder(t, srv)
+	embedAndApply(t, e, testTexts(3))
+	if got := e.InputTokens(); got != 0 {
+		t.Errorf("InputTokens without usageMetadata = %d, want 0", got)
 	}
 }
 

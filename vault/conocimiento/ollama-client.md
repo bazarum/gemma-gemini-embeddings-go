@@ -4,8 +4,9 @@ description: "Read before changing the Ollama client in internal/embed: how the 
 metadata:
   tipo: referencia
   marcas:
+    - {id: 8493071a64ea, tipo: mencion, loop: 0, fecha: 2026-12-26T12:56:16.006102Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: stream-1/03}
     - {id: 9dff920357ea, tipo: mencion, loop: 0, fecha: 2026-12-26T10:30:23.201618Z, objetivo: build-the-embeddings-search-example-buil, tarea: "04"}
-  ultima_marca: 2026-12-26T10:30:23.201618Z
+  ultima_marca: 2026-12-26T12:56:16.006102Z
   ultimo_uso_loop: 0
 ---
 
@@ -18,7 +19,9 @@ The contract and the prefixes are in [embed-contract-and-prefixes.md](embed-cont
 - `POST /api/embed` with `net/http`, no external dependencies.
 - `http://localhost:11434` by default; `OLLAMA_HOST` changes it.
 - The full model tag, `embeddinggemma-2:270m-q8_0-text`, so results can be repeated.
-- `"truncate": false` always: a text that is too long must fail, not be cut silently.
+- `"truncate": false` in every request: a text that is too long must fail, not be cut silently.
+
+Since commit b512110 (plan task `stream-1/03`) the client no longer sends one request per call: `Embed` splits the texts into batches of at most 32 (`ollamaBatchLimit = 32`, `internal/embed/ollama.go`) and POSTs each batch separately. Every batch request carries `truncate: false` and `options.num_ctx` 8192 (`ollamaNumCtx`, request built in `internal/embed/ollama.go`). A failed batch raises an error with the 1-based batch number and the IDs of its texts, never their content (`batchErr`, `internal/embed/batch.go`): `embed: batch N (texts <ids>): <cause>`. Per-batch `truncate: false` does not weaken the rule above: each text still fails instead of being cut. The Validation rules below are unchanged and apply to every batch.
 
 ## Validation
 
