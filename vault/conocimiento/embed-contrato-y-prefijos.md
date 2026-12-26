@@ -1,11 +1,19 @@
 ---
 name: embed-contrato-y-prefijos
-description: Consultar antes de construir internal/embed o sus pruebas: contrato fijo (Kind, Text, Embedder) y tabla única de prefijos con los literales exactos de docs/specs/02-arquitectura.md.
+description: "Consultar antes de construir internal/embed o sus pruebas: contrato fijo (Kind, Text, Embedder) y tabla única de prefijos con los literales exactos de docs/specs/02-arquitectura.md."
 metadata:
   tipo: interfaz
+  marcas:
+    - {id: 5a5115934f6f, tipo: mencion, loop: 0, fecha: 2026-12-26T10:46:36.17981Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/10}
+  ultima_marca: 2026-12-26T10:46:36.17981Z
+  ultimo_uso_loop: 0
 ---
 
 # internal/embed: contrato y prefijos
+
+Primera implementación del contrato `Embedder` de esta nota: el embedder falso
+determinista `Fake`, en
+[embed-falso-determinista.md](embed-falso-determinista.md).
 
 Investigación registrada según la tarea «Prefijos literalmente según spec 02».
 Fuente de verdad: [02-arquitectura.md](../../docs/specs/02-arquitectura.md), secciones «Contrato» y «Prefijos».
