@@ -3,6 +3,7 @@ package embed
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -178,6 +179,81 @@ func TestOllamaEmbed(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+	t.Run("33 texts in two batches with num_ctx 8192 and truncate false", func(t *testing.T) {
+		texts := make([]Text, 33)
+		for i := range texts {
+			texts[i] = Text{ID: fmt.Sprintf("d-%03d", i), Body: fmt.Sprintf("body %d", i), Kind: Document}
+		}
+		var sizes []int
+		o, done := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			var req ollamaRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode request: %v", err)
+			}
+			sizes = append(sizes, len(req.Prompt))
+			if req.Truncate {
+				t.Error("truncate = true, want false in every batch")
+			}
+			if req.Options == nil || req.Options.NumCtx != 8192 {
+				t.Errorf("options = %+v, want num_ctx 8192 in every batch", req.Options)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			raw := make([][]ollamaValue, len(req.Prompt))
+			for i := range raw {
+				row := make([]ollamaValue, 768)
+				for j := range row {
+					row[j] = newValue(0.5)
+				}
+				raw[i] = row
+			}
+			json.NewEncoder(w).Encode(ollamaResponse{Embeddings: raw})
+		})
+		defer done()
+
+		got, err := o.Embed(context.Background(), texts)
+		if err != nil {
+			t.Fatalf("Embed: unexpected error: %v", err)
+		}
+		if len(sizes) != 2 || sizes[0] != 32 || sizes[1] != 1 {
+			t.Fatalf("request sizes = %v, want [32 1]", sizes)
+		}
+		if len(got) != 33 {
+			t.Fatalf("got %d vectors, want 33", len(got))
+		}
+		for i, v := range got {
+			if len(v) != 768 || v[0] != 0.5 {
+				t.Errorf("vector %d wrong length or value: %d dims, %v at dimension 0", i, len(v), v[0])
+			}
+		}
+	})
+
+	t.Run("failed batch error names the batch and the IDs, never the content", func(t *testing.T) {
+		texts := make([]Text, 33)
+		for i := range texts {
+			texts[i] = Text{ID: fmt.Sprintf("d-%03d", i), Body: fmt.Sprintf("secret body %d", i), Kind: Document}
+		}
+		o, done := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, `{"error":"model not pulled"}`)
+		})
+		defer done()
+
+		_, err := o.Embed(context.Background(), texts)
+		if err == nil {
+			t.Fatal("failed batch ended without error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "batch 1") {
+			t.Errorf("error %q does not name the failed batch", msg)
+		}
+		if !strings.Contains(msg, "d-000") || !strings.Contains(msg, "d-031") {
+			t.Errorf("error %q does not carry the IDs of the first batch", msg)
+		}
+		if strings.Contains(msg, "secret body") {
+			t.Error("error contains the content of the texts")
 		}
 	})
 }

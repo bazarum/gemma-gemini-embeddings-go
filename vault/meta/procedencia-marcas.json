@@ -31,7 +31,11 @@
     "270d3dedbca1": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/ollama-client.md": {
+    "8493071a64ea": "write-the-bench-code-finish-bench-as-des",
     "9dff920357ea": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/pitfall-juez-estado-esperado.md": {
+    "3f5dcc627749": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/pitfall-merge-breaks-build.md": {
     "e2e8114cdebe": "build-the-embeddings-search-example-buil"
@@ -41,6 +45,7 @@
     "9c6251c6df81": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/pitfalls-genai-embedding-v1-85.md": {
+    "806c227f154b": "write-the-bench-code-finish-bench-as-des",
     "e3299b94b1fa": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/pitfalls-literals-single-source.md": {
