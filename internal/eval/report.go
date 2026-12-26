@@ -43,10 +43,17 @@ func (s Summary) Cost() float64 {
 	return float64(s.InputTokens) / 1e6 * s.InputUSDPerMillion
 }
 
+// Count returns the number of hits of this segment, the total answerable
+// questions of it. Every segment of the report always carries this count,
+// not only percentages.
+func (r SummaryRow) Count() int {
+	return r.Total
+}
+
 // row renders one segment always with its hit counts.
 func row(prefix string, r SummaryRow) string {
 	return fmt.Sprintf("%sacierto@1 %d/%d, acierto@5 %d/%d, MRR@10 %.2f",
-		prefix, r.Hits1, r.Total, r.Hits5, r.Total, r.MRRSum)
+		prefix, r.Hits1, r.Count(), r.Hits5, r.Count(), r.MRRSum)
 }
 
 // sortedKeys returns the map keys in sorted order, for stable reports.
