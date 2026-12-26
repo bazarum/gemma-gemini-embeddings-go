@@ -3,6 +3,9 @@ name: marcas-uso-vault
 description: "Consultar antes de commitear, revisar diffs o limpiar el working tree del vault, cuando aparezcan bloques marcas: en el frontmatter o vault/meta/procedencia-marcas.json como cambios sin commit."
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
+  lecturas: 6
+  ultima_lectura: 2026-12-26T10:42:36.563359Z
+  ultimo_uso_loop: 0
   tipo: pitfall
 ---
 
