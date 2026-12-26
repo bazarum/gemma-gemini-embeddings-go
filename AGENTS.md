@@ -49,3 +49,5 @@ go test ./...
 ## Vault
 
 `vault/` indexes link to `docs/specs/` and never copy it. Start at [the vault index](vault/index.md). `concilio` creates one sage per top-level folder, except `conocimiento/`: do not add or rename those folders. Never commit `plan/` or `.ralph/`.
+
+If a note only exists on another branch, do not copy or recover it: it arrives when the branches merge. Never queue a task titled "Recuperar nota de Maestro". Do not write notes about how the loop, the vault or MOTAAL work: only about this program.
