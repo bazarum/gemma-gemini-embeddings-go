@@ -14,7 +14,8 @@
     "f69aec95f088": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/embed-contract-and-prefixes.md": {
-    "5a5115934f6f": "build-the-embeddings-search-example-buil"
+    "5a5115934f6f": "build-the-embeddings-search-example-buil",
+    "925b16c142ed": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/embed-fake.md": {
     "709a981c9162": "build-the-embeddings-search-example-buil",
@@ -53,6 +54,8 @@
   },
   "conocimiento/pitfalls-genai-embedding-v1-85.md": {
     "0d656d69e2de": "write-the-bench-code-finish-bench-as-des",
+    "19cf9d6cfdb9": "write-the-bench-code-finish-bench-as-des",
+    "4f2b1ff88b6b": "write-the-bench-code-finish-bench-as-des",
     "806c227f154b": "write-the-bench-code-finish-bench-as-des",
     "e3299b94b1fa": "build-the-embeddings-search-example-buil"
   },

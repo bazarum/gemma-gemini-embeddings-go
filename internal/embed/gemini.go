@@ -20,10 +20,11 @@ const (
 	// geminiEnvKey is the environment variable holding the credential.
 	// Its value is never written in the repo, the output or the errors.
 	geminiEnvKey = "GEMINI_API_KEY"
-	// geminiOutDims is the dimensionality requested from the API and
-	// returned by Embed: the full vector, once (spec 05, "Searches").
-	// Code that needs fewer dimensions calls vector.Truncate.
-	geminiOutDims = 3072
+	// geminiRequestedDims is the dimensionality requested from the API.
+	// Embed returns the full vector, once, exactly as the API sent it
+	// (spec 05, "Searches"); callers that need fewer dimensions truncate
+	// it with vector.Truncate.
+	geminiRequestedDims = 3072
 	// geminiBatchLimit is the maximum number of texts per request: the
 	// API rejects more (spec 05, "Requests").
 	geminiBatchLimit = 100
@@ -126,18 +127,18 @@ func NewGeminiEmbedderFromClient(client *genai.Client) *GeminiEmbedder {
 // Name returns the model identifier.
 func (e *GeminiEmbedder) Name() string { return geminiModel }
 
-// Embed returns one vector of geminiOutDims (3,072) dimensions per text, in
-// the same order, exactly as the API sent it, without truncation (spec 05,
-// "Searches"): code that needs fewer dimensions calls vector.Truncate. The
-// texts travel in batches of at most geminiBatchLimit, each batch in its
-// own request; the vectors of a batch keep the order of its texts. Each
-// text is sent as the single Part of its own Content, with the prefix from
-// the "Prefixes" section: the task goes in the prefix, never as a task-type
-// field of the request. A failed batch raises an error naming the batch and
-// the IDs of its texts, never their content. 429 and 5xx responses get a
-// single retry with a wait; if it fails again the error is returned. The
-// input tokens of every batch are accumulated from usageMetadata; when the
-// responses do not report them the count stays 0.
+// Embed returns one vector of geminiRequestedDims (3,072) dimensions per
+// text, in the same order, exactly as the API sent it, without truncation
+// (spec 05, "Searches"): code that needs fewer dimensions calls
+// vector.Truncate. The texts travel in batches of at most geminiBatchLimit,
+// each batch in its own request; the vectors of a batch keep the order of
+// its texts. Each text is sent as the single Part of its own Content, with
+// the prefix from the "Prefixes" section: the task goes in the prefix, never
+// as a task-type field of the request. A failed batch raises an error naming
+// the batch and the IDs of its texts, never their content. 429 and 5xx
+// responses get a single retry with a wait; if it fails again the error is
+// returned. The input tokens of every batch are accumulated from
+// usageMetadata; when the responses do not report them the count stays 0.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 	if e.cacheDir != "" {
 		return embedCachedBatches(ctx, e, texts, e.cacheDir, geminiBatchLimit)
@@ -195,7 +196,7 @@ func (e *GeminiEmbedder) InputTokens() int64 {
 // as a failed attempt even when the transport succeeded, so the retry sees
 // it too.
 func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.Content) (*genai.EmbedContentResponse, error) {
-	dims := int32(geminiOutDims)
+	dims := int32(geminiRequestedDims)
 	cfg := &genai.EmbedContentConfig{OutputDimensionality: &dims}
 	resp, err := e.sendEmbedRequest(ctx, contents, cfg)
 	if err == nil {
