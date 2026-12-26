@@ -1,14 +1,17 @@
 {
-  "conocimiento/ollama-client.md": {
-    "9dff920357ea": "build-the-embeddings-search-example-buil"
+  "conocimiento/cache-key-sha256.md": {
+    "2cc046813d96": "write-the-bench-code-finish-bench-as-des"
   },
-  "conocimiento/decision-recheck-numbers-before-fixing.md": {
-    "1fb563aa3712": "build-the-embeddings-search-example-buil",
-    "f69aec95f088": "build-the-embeddings-search-example-buil"
+  "conocimiento/contar-numeros-b1-b5.md": {
+    "e7b9da814c14": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/decision-minimal-signatures.md": {
     "3a3e2282b325": "build-the-embeddings-search-example-buil",
     "a5132e367e8b": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/decision-recheck-numbers-before-fixing.md": {
+    "1fb563aa3712": "build-the-embeddings-search-example-buil",
+    "f69aec95f088": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/embed-contract-and-prefixes.md": {
     "5a5115934f6f": "build-the-embeddings-search-example-buil"
@@ -16,6 +19,12 @@
   "conocimiento/embed-fake.md": {
     "709a981c9162": "build-the-embeddings-search-example-buil",
     "b3888c20d010": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/eval-metrics-and-thresholds.md": {
+    "f251fd82c618": "write-the-bench-code-finish-bench-as-des"
+  },
+  "conocimiento/limites-lotes-bench.md": {
+    "8a1b6d6f8ba6": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/method-count-material-first.md": {
     "f0ef4e214c5c": "build-the-embeddings-search-example-buil"
@@ -27,14 +36,22 @@
   "conocimiento/method-generator-for-literal-copies.md": {
     "270d3dedbca1": "build-the-embeddings-search-example-buil"
   },
-  "conocimiento/pitfall-ollama-nonstandard-json.md": {
-    "336e364a6861": "build-the-embeddings-search-example-buil",
-    "9c6251c6df81": "build-the-embeddings-search-example-buil"
+  "conocimiento/ollama-client.md": {
+    "8493071a64ea": "write-the-bench-code-finish-bench-as-des",
+    "9dff920357ea": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/pitfall-juez-estado-esperado.md": {
+    "3f5dcc627749": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/pitfall-merge-breaks-build.md": {
     "e2e8114cdebe": "build-the-embeddings-search-example-buil"
   },
+  "conocimiento/pitfall-ollama-nonstandard-json.md": {
+    "336e364a6861": "build-the-embeddings-search-example-buil",
+    "9c6251c6df81": "build-the-embeddings-search-example-buil"
+  },
   "conocimiento/pitfalls-genai-embedding-v1-85.md": {
+    "806c227f154b": "write-the-bench-code-finish-bench-as-des",
     "e3299b94b1fa": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/pitfalls-literals-single-source.md": {
@@ -44,5 +61,8 @@
   },
   "conocimiento/text-prefixes.md": {
     "d89b32443828": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/un-vector-completo-tamanos-derivados.md": {
+    "4c05339b0966": "write-the-bench-code-finish-bench-as-des"
   }
 }

@@ -17,13 +17,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"math"
 	"net"
 	"os"
 	"sort"
 	"strings"
 
 	"gemma-gemini-embeddings-go/internal/embed"
+	"gemma-gemini-embeddings-go/internal/eval"
 )
 
 // Model identifiers accepted by the -model flag.
@@ -91,14 +91,6 @@ func queryTexts(queries []query) []embed.Text {
 		texts[i] = embed.Text{ID: q.ID, Body: q.Question, Kind: q.embedKind()}
 	}
 	return texts
-}
-
-// searchHit is one ranked search result.
-type searchHit struct {
-	Rank  int
-	Score float64
-	ID    string
-	Title string
 }
 
 // benchResult is the shape of results/results.json.
@@ -183,7 +175,11 @@ func runSearch(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, h := range rank(docs, vectors[:len(docs)], vectors[len(docs)], *k) {
+	hits, err := eval.RankDocs(docIDs(docs), docTitles(docs), vectors[:len(docs)], vectors[len(docs)], *k)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
 		fmt.Printf("%d. %.2f  %s  %s\n", h.Rank, h.Score, h.ID, h.Title)
 	}
 	return nil
@@ -228,11 +224,7 @@ func runBench(args []string) error {
 		return fmt.Errorf("embedder returned %d vectors for %d texts", len(vectors), len(texts))
 	}
 	docVecs := vectors[:len(docs)]
-
-	byID := make(map[string]int, len(docs))
-	for i, d := range docs {
-		byID[d.ID] = i
-	}
+	ids := docIDs(docs)
 
 	res := benchResult{
 		Model:    emb.Name(),
@@ -241,11 +233,10 @@ func runBench(args []string) error {
 		PerGroup: map[string]group{},
 	}
 	for i, q := range queries {
-		ans, ok := byID[q.AnswerID]
-		if !ok {
-			return fmt.Errorf("question %s points to unknown answer %s", q.ID, q.AnswerID)
+		r, err := eval.RankRankOfDoc(ids, docVecs, vectors[len(docs)+i], q.AnswerID)
+		if err != nil {
+			return fmt.Errorf("ranking question %s: %w", q.ID, err)
 		}
-		r := bestRank(docVecs, vectors[len(docs)+i], docVecs[ans])
 		g := res.PerGroup[q.Group]
 		g.Questions++
 		if r == 1 {
@@ -373,95 +364,22 @@ func ollamaError(err error) error {
 	return err
 }
 
-// rank returns the k hits with the highest cosine similarity, sorted by
-// score descending. Ties keep the corpus order, so results are stable.
-func rank(docs []doc, vectors [][]float32, qv []float32, k int) []searchHit {
-	hits := make([]searchHit, 0, len(docs))
+// docIDs returns the identifiers of docs, in collection order.
+func docIDs(docs []doc) []string {
+	ids := make([]string, len(docs))
 	for i, d := range docs {
-		s, err := cosine(vectors[i], qv)
-		if err != nil {
-			continue // malformed vectors are rejected by the embedders
-		}
-		hits = append(hits, searchHit{Score: float64(s), ID: d.ID, Title: d.Title})
+		ids[i] = d.ID
 	}
-	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
-	if len(hits) > k {
-		hits = hits[:k]
-	}
-	for i := range hits {
-		hits[i].Rank = i + 1
-	}
-	return hits
+	return ids
 }
 
-// bestRank returns the 1-based position of the answer vector among the
-// document vectors by cosine similarity to the query, or 0 when the answer
-// never appears in the ranked list.
-func bestRank(docVecs [][]float32, qv, answer []float32) int {
-	type scored struct {
-		idx   int
-		score float64
+// docTitles returns the titles of docs, in collection order.
+func docTitles(docs []doc) []string {
+	titles := make([]string, len(docs))
+	for i, d := range docs {
+		titles[i] = d.Title
 	}
-	all := make([]scored, 0, len(docVecs))
-	for i, dv := range docVecs {
-		s, err := cosine(dv, qv)
-		if err != nil {
-			continue
-		}
-		all = append(all, scored{idx: i, score: float64(s)})
-	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].score > all[j].score })
-	for pos, s := range all {
-		if s.idx == indexOfDoc(docVecs, answer) {
-			return pos + 1
-		}
-	}
-	return 0
-}
-
-// indexOfDoc returns the position of vec among docVecs by exact equality.
-func indexOfDoc(docVecs [][]float32, vec []float32) int {
-	for i, dv := range docVecs {
-		if equalVectors(dv, vec) {
-			return i
-		}
-	}
-	return -1
-}
-
-// equalVectors reports whether a and b have the same dimensions and every
-// element equal.
-func equalVectors(a, b []float32) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// cosine returns the cosine similarity of a and b. Vectors of different
-// size, empty or zero vectors are errors.
-func cosine(a, b []float32) (float32, error) {
-	if len(a) != len(b) {
-		return 0, fmt.Errorf("vector size %d differs from %d", len(a), len(b))
-	}
-	if len(a) == 0 {
-		return 0, errors.New("empty vector")
-	}
-	var dot, na, nb float64
-	for i := range a {
-		dot += float64(a[i]) * float64(b[i])
-		na += float64(a[i]) * float64(a[i])
-		nb += float64(b[i]) * float64(b[i])
-	}
-	if na == 0 || nb == 0 {
-		return 0, errors.New("zero vector")
-	}
-	return float32(dot / (math.Sqrt(na) * math.Sqrt(nb))), nil
+	return titles
 }
 
 func docsToTexts(docs []doc) []embed.Text {

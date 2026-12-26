@@ -17,6 +17,8 @@ var _ Embedder = Fake{}
 
 // Fake is a test embedder: it produces a deterministic vector per text from a
 // hash of the text body, with no randomness, no network and no credentials.
+// It does not batch: Embed sees all the texts at once and the contract
+// (Embedder, Text, Kind) stays intact.
 type Fake struct{}
 
 // Name returns the name of this embedder.

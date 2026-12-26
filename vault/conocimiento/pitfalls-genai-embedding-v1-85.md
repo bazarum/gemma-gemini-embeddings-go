@@ -4,8 +4,9 @@ description: "Read before writing or debugging tests for the Gemini client with 
 metadata:
   tipo: pitfall
   marcas:
+    - {id: 806c227f154b, tipo: mencion, loop: 0, fecha: 2026-12-26T12:56:33.526492Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: stream-1/03}
     - {id: e3299b94b1fa, tipo: mencion, loop: 0, fecha: 2026-12-26T10:34:56.819078Z, objetivo: build-the-embeddings-search-example-buil, tarea: stream-1/05}
-  ultima_marca: 2026-12-26T10:34:56.819078Z
+  ultima_marca: 2026-12-26T12:56:33.526492Z
   ultimo_uso_loop: 0
 ---
 
@@ -21,6 +22,8 @@ metadata:
 
 `WithGeminiBaseURL(srv.URL)` and `WithGeminiCredential("fake")` point the client at an `httptest` server that counts requests.
 
-## Not checked yet
+## Request batching (answered)
 
-Whether the API accepts all 132 texts of `bench` in one request. The tests only use a fake server.
+The API rejects more than 100 texts per request (spec 05, "Gemini Embedding 2"), so the old question "does it accept all 132 texts of `bench` in one request?" is answered: no. `GeminiEmbedder` sends 132 texts as 100+32 in two requests (`geminiBatchLimit = 100`, `internal/embed/gemini.go:32`; batches built in `Embed` at `internal/embed/gemini.go:130`), and a failed batch raises an error naming the batch and the IDs of its texts, never their content.
+
+Input tokens come only from `usageMetadata.promptTokenCount`, accumulated across batches into `InputTokens()`; when a response lacks the metadata nothing is estimated and the count stays 0, so the report says "tokens not reported" (criterion C11, `internal/embed/gemini.go:157-158`).
