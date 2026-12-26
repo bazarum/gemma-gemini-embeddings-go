@@ -4,6 +4,10 @@ description: "Consultar antes de fijar cantidades en una tarea que consume mater
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: pitfall
+  marcas:
+    - {id: f0ef4e214c5c, tipo: mencion, loop: 0, fecha: 2026-12-26T10:43:36.855651Z, objetivo: build-the-embeddings-search-example-buil, tarea: "06"}
+  ultima_marca: 2026-12-26T10:43:36.855651Z
+  ultimo_uso_loop: 0
 ---
 
 # Verificar el inventario real antes de fijar cantidades

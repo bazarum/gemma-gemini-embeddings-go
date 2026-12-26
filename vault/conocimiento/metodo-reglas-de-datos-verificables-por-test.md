@@ -4,6 +4,10 @@ description: "Consultar al verificar propiedades de datos (bounds, conteos, lite
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: pitfall
+  marcas:
+    - {id: 9e646aab0314, tipo: mencion, loop: 0, fecha: 2026-12-26T10:44:18.253567Z, objetivo: build-the-embeddings-search-example-buil, tarea: "06"}
+  ultima_marca: 2026-12-26T10:44:18.253567Z
+  ultimo_uso_loop: 0
 ---
 
 # Reglas de datos verificables por test, no por inspección manual
