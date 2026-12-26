@@ -4,6 +4,10 @@ description: "Consultar tras fusionar ramas (merge automático) o antes de dar p
 metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: pitfall
+  marcas:
+    - {id: e2e8114cdebe, tipo: mencion, loop: 0, fecha: 2026-12-26T10:58:54.446066Z, objetivo: build-the-embeddings-search-example-buil, tarea: "11"}
+  ultima_marca: 2026-12-26T10:58:54.446066Z
+  ultimo_uso_loop: 0
 ---
 
 # Un merge automático puede romper el build por rename de símbolos
