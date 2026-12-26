@@ -81,8 +81,8 @@ One question at a time, without cache, after a warm-up. Gemini includes the netw
 
 | Model | Median (ms) | p95 (ms) | Questions |
 |---|---|---|---|
-| gemma | 26.7 | 28.1 | 60 |
-| gemini | 327.6 | 361.4 | 60 |
+| gemma | 26.9 | 28.0 | 60 |
+| gemini | 318.5 | 360.5 | 60 |
 
 ## Cost
 
@@ -96,8 +96,8 @@ Cosine between a Gemini vector cut to 768 here and the same text requested at 76
 
 | Field | Value |
 |---|---|
-| Date | 2026-12-26T14:32:45Z |
-| Commit | 915d95d |
+| Date | 2026-12-26T14:37:28Z |
+| Commit | 9ba31e2 |
 | Go | go1.26.5 |
 | System | darwin/arm64 |
 | Processor | Apple M1 |

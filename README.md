@@ -90,7 +90,7 @@ Measured on 26 December 2026 with an Apple M1, 72 documents and 60 questions. Ev
 
 - In the top 5, the two models tie on this sample: 4 questions of difference, and up to 5 counts as a tie. Both are ahead of BM25.
 - By the rule fixed before measuring, the crossover works on this collection in both directions.
-- One question takes 27 ms with Gemma on the laptop and 328 ms with Gemini, network included (medians).
+- One question takes 27 ms with Gemma on the laptop and 318 ms with Gemini, network included (medians).
 - Embedding the 132 texts with Gemini used 29,122 tokens: $0.0058 at $0.20 per million.
 
 ## What it is not
