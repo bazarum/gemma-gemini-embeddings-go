@@ -26,9 +26,9 @@ The contract and the prefixes are in [embed-contract-and-prefixes.md](embed-cont
 
 Since commit b512110 (plan task `stream-1/03`) the client no longer sends one request per call: `Embed` splits the texts into batches of at most 32 (`ollamaBatchLimit = 32`, `internal/embed/ollama.go`) and POSTs each batch separately. Every batch request carries `truncate: false` and `options.num_ctx` 8192 (`ollamaNumCtx`, request built in `internal/embed/ollama.go`). A failed batch raises an error with the 1-based batch number and the IDs of its texts, never their content (`batchErr`, `internal/embed/batch.go`): `embed: batch N (texts <ids>): <cause>`. Per-batch `truncate: false` does not weaken the rule above: each text still fails instead of being cut. The Validation rules below are unchanged and apply to every batch.
 
-## Dimensions: parity with GeminiEmbedder
+## Long texts need `num_batch`
 
-The Ollama client itself does not change: `OllamaEmbedder` returns the native 768 dimensions of EmbeddingGemma 2, while `GeminiEmbedder` returns the full 3,072-dimension vector (commit 19cf860, `internal/embed/gemini.go:26`), so callers that need a common dimension (e.g. the crossover to 768 of spec 05) truncate the Gemini vector with `vector.Truncate`, whose result has norm 1 (criterion C4, test `TestEmbedTruncatedVariantIsUnitLength`, `internal/embed/gemini_test.go:162`).
+`num_ctx` is not enough for a text of more than 2,048 tokens: Ollama 0.40.25 answers 413, "the input length exceeds the context length", because its physical batch stays at 2,048. The client sends `num_batch` with the same value as `num_ctx`. The vectors of short texts do not change.
 
 ## Validation
 

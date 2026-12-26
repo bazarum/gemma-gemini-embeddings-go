@@ -37,7 +37,4 @@ verified in [contar-numeros-b1-b5.md](contar-numeros-b1-b5.md)).
 
 ## Related
 
-- [pitfalls-genai-embedding-v1-85.md](pitfalls-genai-embedding-v1-85.md) — its
-  «Not checked yet» question ("whether the API accepts all 132 texts in one
-  request") is answered by the spec: no, the limit is 100; 132 needs two
-  requests. The fake-server tests cannot confirm it against the real API.
+- [pitfalls-genai-embedding-v1-85.md](pitfalls-genai-embedding-v1-85.md): the limit of 100, confirmed against the real API.

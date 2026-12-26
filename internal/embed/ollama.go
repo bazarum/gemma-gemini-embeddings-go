@@ -106,6 +106,9 @@ type ollamaRequest struct {
 
 type ollamaOptions struct {
 	NumCtx int `json:"num_ctx"`
+	// NumBatch is the longest text Ollama accepts for an embedding. Its
+	// default of 2,048 tokens rejects longer ones, whatever num_ctx says.
+	NumBatch int `json:"num_batch"`
 }
 
 type ollamaResponse struct {
@@ -135,7 +138,7 @@ func (o *Ollama) embedBatch(ctx context.Context, batch int, texts []Text) ([][]f
 	for i, t := range texts {
 		prompts[i] = TextString(t)
 	}
-	body, err := json.Marshal(ollamaRequest{Model: ollamaModel, Prompt: prompts, Truncate: false, Options: &ollamaOptions{NumCtx: ollamaNumCtx}})
+	body, err := json.Marshal(ollamaRequest{Model: ollamaModel, Prompt: prompts, Truncate: false, Options: &ollamaOptions{NumCtx: ollamaNumCtx, NumBatch: ollamaNumCtx}})
 	if err != nil {
 		return nil, batchErr(batch, texts, fmt.Errorf("serialize request: %w", err))
 	}

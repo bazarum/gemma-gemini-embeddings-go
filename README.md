@@ -26,7 +26,7 @@ For Gemini Embedding 2, set `GEMINI_API_KEY` and use `-model gemini`. The texts 
 
 Both models turn text into vectors, so you can find a text by what it means and not only by the words it uses. One runs locally through [Ollama](https://ollama.com/library/embeddinggemma-2). The other is a managed service, the [Gemini API](https://ai.google.dev/gemini-api/docs/embeddings).
 
-This small terminal example will search one collection with either model, and measure both with the same questions:
+This small terminal example searches one collection with either model, and measures both with the same questions:
 
 - searching in Spanish and in English;
 - asking in Spanish for a text written in English;
@@ -95,11 +95,11 @@ Measured on 26 December 2026 with an Apple M1, 72 documents and 60 questions. Ev
 
 ## What it is not
 
-Example code to learn from, not a library or a benchmark. It has no server, vector database or RAG. The collection is small, so results will be a hint about these texts and not a ranking of the models.
+Example code to learn from, not a library or a benchmark. It has no server, vector database or RAG. The collection is small, so the results are a hint about these texts and not a ranking of the models.
 
 ## Specs
 
-The design is in [`docs/specs/`](docs/specs/README.md): scope, architecture and how the measurement works. The questions will be frozen in a commit before any model runs.
+The design is in [`docs/specs/`](docs/specs/README.md): scope, architecture and how the measurement works. The questions were frozen in a commit before any model ran.
 
 ## License
 

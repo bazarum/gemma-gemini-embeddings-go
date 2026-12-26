@@ -219,6 +219,7 @@ func TestQueryTexts(t *testing.T) {
 
 // TestOllamaErrorsSayWhatToRun checks criterion A7 in both subcommands.
 func TestOllamaErrorsSayWhatToRun(t *testing.T) {
+	workDir(t) // the cache of a real measurement would answer instead
 	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"error":"model \"x\" not found, try pulling it first"}`)

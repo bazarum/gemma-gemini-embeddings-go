@@ -196,8 +196,8 @@ func TestOllamaEmbed(t *testing.T) {
 			if req.Truncate {
 				t.Error("truncate = true, want false in every batch")
 			}
-			if req.Options == nil || req.Options.NumCtx != 8192 {
-				t.Errorf("options = %+v, want num_ctx 8192 in every batch", req.Options)
+			if req.Options == nil || req.Options.NumCtx != 8192 || req.Options.NumBatch != 8192 {
+				t.Errorf("options = %+v, want num_ctx and num_batch 8192 in every batch", req.Options)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			raw := make([][]ollamaValue, len(req.Prompt))

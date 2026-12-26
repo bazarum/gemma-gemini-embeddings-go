@@ -27,11 +27,6 @@ metadata:
 - no texts give no vectors and no error;
 - the dimension is constant, and there are no zeros and no NaN.
 
-## Consequence for grouped documents (spec 04, criterion B3)
+## Consequence for the tests
 
-Because the vector is a hash of the text body alone, the body of a grouped document (the chunks sharing a `doc`, joined by `evalDocs` in `main.go`) is a different string from any single chunk's body, so its vector can never equal the vector of one of its chunks. There is no "combine chunk vectors" shortcut with `Fake`: each text embeds independently, from its own body (`fakeVector` in `internal/embed/fake.go`, commit b512110).
-
-That is why `TestB3ChunkedDocumentCountedOnce` in `main_test.go` (commit 3570107) splits the B3 check in two:
-
-- "appears only once" is verified through the report and `evalDocs` directly: four corpus lines count as two documents, and the grouped document holds every chunk's text;
-- "takes the rank of its best chunk" with scores that guarantee the order is verified with hand-made scores an embedder cannot produce (e.g. `-1` against a query), plus `RankRankOfDoc` over the fake's real vectors, which checks the rule without needing the fake's hash to order anything.
+The vectors of `Fake` have no meaning, so no test can expect a rank from them. Tests that need a known order use `axisModel` in `internal/eval/bench_test.go`: each text gets a 1 in one position, and the ranks are worked out by hand.

@@ -25,10 +25,10 @@ If the right answer is in position 2: hit in the first result = 0, hit in the to
 | Tie between two searches | the questions only one gets right differ by 5 or less: "tie on this sample" |
 | A cross works on this collection | its top 5 hits are within 3 questions of the **worse** model on its own |
 
-Both limits are included, and both were set before measuring. In code they are `CompareSearchers` and `CrossoverWorks`, and the tests must call those functions rather than a copy of the rule.
+Both limits are included, and both were set before measuring. In code they are `compare` and `judgeCross`, and the tests must call those functions rather than a copy of the rule. A cross is judged with the hits of the crossed search. Passing the hits of the two models on their own compiles and always gives a good verdict.
 
 ## Reporting rule (task 04)
 
 The MRR@10 reported by a search is the **mean** over the questions, not the sum, and hits are always shown as `n/total`.
 
-Evidence: [spec 05](../../docs/specs/05-benchmark.md) line 57; [spec 03](../../docs/specs/03-measurement.md) line 49; `RunSearcher` in `internal/eval/bench.go` (commits 93f4703 and d0b8614, the field `MeanMRR` divided by the number of questions); pinned by `TestHandExampleC7` in `internal/eval/bench_test.go`.
+Test: `TestHandExample`. Rule: [spec 05](../../docs/specs/05-benchmark.md), "Metrics and report".
