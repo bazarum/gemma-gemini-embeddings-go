@@ -6,7 +6,8 @@ metadata:
   tipo: pitfall
   marcas:
     - {id: 36dd80c31a1d, tipo: mencion, loop: 0, fecha: 2026-12-26T10:14:50.22348Z, objetivo: "02. Prefijos literalmente según spec 02", tarea: stream-1/02}
-  ultima_marca: 2026-12-26T10:14:50.22348Z
+    - {id: 507a915a3743, tipo: mencion, loop: 0, fecha: 2026-12-26T10:15:05.606693Z, objetivo: build-the-embeddings-search-example-buil, tarea: "02"}
+  ultima_marca: 2026-12-26T10:15:05.606693Z
   ultimo_uso_loop: 0
 ---
 
