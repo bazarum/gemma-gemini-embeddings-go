@@ -5,8 +5,9 @@ metadata:
   # tipo permitido: spec|decision|metodologia|pitfall|referencia|workflow|interfaz|pantalla|evidencia|historia
   tipo: pitfall
   marcas:
+    - {id: 7eb6f091629a, tipo: mencion, loop: 0, fecha: 2026-12-26T10:50:34.87763Z, objetivo: build-the-embeddings-search-example-buil, tarea: "07"}
     - {id: 9e646aab0314, tipo: mencion, loop: 0, fecha: 2026-12-26T10:44:18.253567Z, objetivo: build-the-embeddings-search-example-buil, tarea: "06"}
-  ultima_marca: 2026-12-26T10:44:18.253567Z
+  ultima_marca: 2026-12-26T10:50:34.87763Z
   ultimo_uso_loop: 0
 ---
 
@@ -50,6 +51,17 @@ dato se desvía.
 4. **La suite donde corre el toolchain.** Las pruebas viven en el paquete
    (`internal/corpus/`), nunca en `testdata/`, que `go test ./...` excluye: una
    regla de datos sin ejecución en la rama no es una regla.
+5. **Respuestas compartidas: punteros, no igualdad.** En datasets donde los
+   ítems pueden compartir respuesta (por ejemplo, 60 preguntas cuyo texto
+   correcto puede repetirse entre las 15 de un grupo), cada ítem lleva `id`
+   propio y `answer_id`/`group_id` son punteros (mismo valor entre sí) al `id`
+   del texto correcto, que puede repetirse entre ítems. No se exige en ningún
+   test la igualdad `id == answer_id == group_id`: esa igualdad solo tiene
+   sentido si los `id` fuesen los propios textos, y combinada con `id` únicos
+   y un único texto correcto por grupo es incompatible (15 `id` idénticos
+   romperían la unicidad y el propio test fallaría). El test comprueba la
+   existencia del puntero y que su destino coincide con la etiqueta del grupo,
+   no que el `id` de la pregunta coincida con el suyo.
 
 ## Evidencia
 
@@ -66,6 +78,18 @@ dato se desvía.
   `f9dc540`) con los tres tests que leen `testdata/corpus.jsonl` y asiertan
   literalidad, claves exactas, bounds y conteo de `func ` dentro del propio
   test; `testdata/corpus.jsonl` (commit `871c60f`).
+- Tarea 07 del mismo objetivo (`plan/build-the-embeddings-search-example-buil/`,
+  `stream-1/07.md`): el Objetivo (línea 9) exige `id` único por pregunta con
+  `answer_id`/`group_id` apuntando al `id` del texto correcto, y «Objeciones de
+  modelos» (línea 19) documenta el veto del guardián por condiciones
+  incompatibles: `id` únicos + igualdad `id == answer_id == group_id` + un
+  único texto correcto por grupo a la vez. Producto commiteado:
+  `testdata/queries.jsonl` (commit `ec32886`) con 60 `id` únicos
+  (`es-es-01`…`code-15`) y `answer_id`=`group_id` apuntando a
+  `testdata/corpus.jsonl`; `internal/queries/queries_test.go` (commit
+  `efabc87`) con `TestQueriesHaveRequiredFields` sin ninguna igualdad y sus
+  comentarios de las líneas 105 y 107 que documentan que la igualdad no se
+  exige porque los punteros pueden repetirse.
 
 ## Referencias
 
@@ -76,3 +100,6 @@ dato se desvía.
 - `vault/conocimiento/metodo-inventario-real-antes-de-cantidades.md`: verifica
   el inventario antes de fijar cantidades; esta nota verifica las cantidades
   fijadas, en cada ejecución.
+- `docs/specs/03-medicion.md`, sección «Preguntas»: 60 preguntas, una sola
+  respuesta correcta cada una, congeladas en un commit antes de ejecutar ningún
+  modelo (fuente de verdad de la regla 5; el vault no la copia).
