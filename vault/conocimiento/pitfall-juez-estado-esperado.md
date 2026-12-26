@@ -3,6 +3,10 @@ name: pitfall-juez-estado-esperado
 description: "Read when writing or reviewing a [juez] checkpoint command: the command must model the state the task expects (red with selectors in test tasks, full green in implementation)."
 metadata:
   tipo: pitfall
+  marcas:
+    - {id: 3f5dcc627749, tipo: mencion, loop: 0, fecha: 2026-12-26T12:57:43.590703Z, objetivo: write-the-bench-code-finish-bench-as-des, tarea: "03"}
+  ultima_marca: 2026-12-26T12:57:43.590703Z
+  ultimo_uso_loop: 0
 ---
 
 # The juez checkpoint command must model the expected state of the task
