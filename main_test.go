@@ -157,38 +157,61 @@ func TestSearchGeminiMissingKey(t *testing.T) {
 	}
 }
 
-// TestBenchWritesResults checks the happy path of bench: with the fake
-// embedder and testdata/, it writes results/results.json and
-// results/summary.md.
+// TestBenchWritesResults checks the report shape: with the fake embedder
+// and a temporary collection, bench -data -out writes results.json and
+// summary.md with the run section, the searches and the per-question ranks.
+// The B1-B5 acceptance criteria of spec 04 get their own leaf.
 func TestBenchWritesResults(t *testing.T) {
 	dir := newModuleWithMain(t)
-	out, exit := runDemo(t, dir, "bench")
+	data := t.TempDir()
+	if err := os.CopyFS(data, os.DirFS(filepath.Join(dir, "testdata"))); err != nil {
+		t.Fatalf("copying testdata: %v", err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+	out, exit := runDemo(t, dir, "bench", "-models", "fake", "-data", data, "-out", outDir)
 	if exit != 0 {
 		t.Fatalf("exit = %d, want 0; output:\n%s", exit, out)
 	}
-	if !strings.Contains(out, "wrote results/results.json and results/summary.md") {
-		t.Errorf("output = %q, want the wrote line", out)
+	if !strings.Contains(out, fakeBanner) {
+		t.Errorf("output lacks the fake banner:\n%s", out)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "results", "results.json"))
+	if !strings.Contains(out, "wrote "+outDir+"/results.json and "+outDir+"/summary.md") {
+		t.Errorf("output lacks the wrote line:\n%s", out)
+	}
+	data2, err := os.ReadFile(filepath.Join(outDir, "results.json"))
 	if err != nil {
 		t.Fatalf("reading results.json: %v", err)
 	}
-	var res benchResult
-	if err := json.Unmarshal(data, &res); err != nil {
+	var rep eval.BenchReport
+	if err := json.Unmarshal(data2, &rep); err != nil {
 		t.Fatalf("decoding results.json: %v", err)
 	}
-	if res.Model != "fake" || res.Docs == 0 || res.Queries == 0 {
-		t.Errorf("results.json = %+v, want model fake with docs and queries", res)
+	if rep.Models[0] != modelFake || rep.Docs == 0 || rep.Queries == 0 {
+		t.Errorf("report = %+v, want the fake model with docs and queries", rep)
 	}
-	if res.HitsAt1 < 0 || res.HitsAt5 < res.HitsAt1 {
-		t.Errorf("hits inconsistent: %+v", res)
+	if rep.Run.GoVersion == "" || rep.Run.OS == "" || len(rep.Run.CorpusSHA256) != 64 {
+		t.Errorf("run section incomplete: %+v", rep.Run)
 	}
-	summary, err := os.ReadFile(filepath.Join(dir, "results", "summary.md"))
+	if len(rep.Searches) == 0 || rep.Searches[0].Name != "bm25" {
+		t.Errorf("searches = %+v, want bm25 first", rep.Searches)
+	}
+	if len(rep.Questions) != rep.Queries {
+		t.Errorf("questions = %d, want %d", len(rep.Questions), rep.Queries)
+	}
+	if rep.Latency {
+		t.Error("latency reported as measured without -latency")
+	}
+	for _, s := range rep.Searches {
+		if s.Hits1 < 0 || s.Total <= 0 || s.SizeBytes < 0 {
+			t.Errorf("search %+v inconsistent", s)
+		}
+	}
+	summary, err := os.ReadFile(filepath.Join(outDir, "summary.md"))
 	if err != nil {
 		t.Fatalf("reading summary.md: %v", err)
 	}
-	if !strings.Contains(string(summary), "Model: fake") {
-		t.Errorf("summary.md does not mention the model:\n%s", summary)
+	if !strings.Contains(string(summary), "Latency was not measured") {
+		t.Errorf("summary.md lacks the banner or the latency note:\n%s", summary)
 	}
 }
 

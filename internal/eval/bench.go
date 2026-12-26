@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"gemma-gemini-embeddings-go/internal/bm25"
 	"gemma-gemini-embeddings-go/internal/embed"
@@ -246,6 +247,56 @@ func (m *embedder) SizeBytes() int {
 	return VectorBytes(sizes[m.e.Name()][0])
 }
 
+// MeasureLatency implements LatencySearcher: one warm-up question, then
+// every question one at a time, asking the embedder directly so neither the
+// cache is read nor written (criterion C12). The warm-up sample is dropped.
+func (m *embedder) MeasureLatency(ctx context.Context, docs []Doc, questions []Question) ([]float64, error) {
+	if len(questions) == 0 {
+		return nil, nil
+	}
+	docTexts := make([]embed.Text, len(docs))
+	for i, d := range docs {
+		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
+	}
+	docVecs, err := m.e.Embed(ctx, docTexts)
+	if err != nil {
+		return nil, fmt.Errorf("indexing with %s: %w", m.e.Name(), err)
+	}
+	docVecs = truncateAll(docVecs, m.dim)
+	ids := make([]string, len(docs))
+	for i, d := range docs {
+		ids[i] = d.ID
+	}
+
+	embedOne := func(q Question) ([][]float32, error) {
+		qTexts := []embed.Text{{ID: q.ID, Body: q.Text, Kind: q.Kind}}
+		qVecs, err := m.e.Embed(ctx, qTexts)
+		if err != nil {
+			return nil, err
+		}
+		return truncateAll(qVecs, m.dim), nil
+	}
+
+	// Warm-up: asked and ranked, but its sample never counts (C12).
+	if _, err := embedOne(questions[0]); err != nil {
+		return nil, fmt.Errorf("warming up %s: %w", m.e.Name(), err)
+	}
+
+	samples := make([]float64, 0, len(questions)-1)
+	for _, q := range questions[1:] {
+		start := time.Now()
+		qVecs, err := embedOne(q)
+		if err != nil {
+			return nil, fmt.Errorf("timing question %s: %w", q.ID, err)
+		}
+		samples = append(samples, float64(time.Since(start).Microseconds())/1000)
+		if _, err := RankRankOfDoc(ids, docVecs, qVecs[0], q.AnswerID); err != nil {
+			return nil, err
+		}
+	}
+	return samples, nil
+}
+
 func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
 	full := m.dim
 
@@ -270,6 +321,17 @@ func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) 
 	qVecs = truncateAll(qVecs, full)
 
 	return rankRows(docs, questions, docVecs, qVecs)
+}
+
+// LatencySearcher is the optional contract of a searcher that can time one
+// question at a time without cache (spec 05, "Latency"): the latency pass
+// reads and writes no cache, and its warm-up question never counts
+// (criterion C12). BM25 and embedders without this contract are not timed.
+type LatencySearcher interface {
+	// MeasureLatency returns one sample in milliseconds per question,
+	// asking the embedder directly (never the cache) after one warm-up
+	// question that does not count.
+	MeasureLatency(ctx context.Context, docs []Doc, questions []Question) ([]float64, error)
 }
 
 // truncateAll truncates every vector to n dimensions with vector.Truncate,

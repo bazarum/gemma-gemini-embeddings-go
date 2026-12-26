@@ -13,14 +13,19 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
-	"sort"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
 	"gemma-gemini-embeddings-go/internal/embed"
 	"gemma-gemini-embeddings-go/internal/eval"
@@ -37,6 +42,16 @@ const (
 const (
 	gemmaModelTag  = "embeddinggemma-2:270m-q8_0-text"
 	geminiModelTag = "gemini-embedding-2"
+)
+
+// Searcher names of spec 05, as eval reports them.
+const (
+	bm25Searcher           = "bm25"
+	gemmaFullSearcher      = gemmaModelTag + "-768"
+	geminiFullSearcher     = geminiModelTag + "-3072"
+	gemini768Searcher      = geminiModelTag + "-768"
+	gemmaAskGeminiSearcher = "index-" + gemmaModelTag + "-ask-" + geminiModelTag
+	geminiAskGemmaSearcher = "index-" + geminiModelTag + "-ask-" + gemmaModelTag
 )
 
 const (
@@ -93,24 +108,6 @@ func (q query) embedKind() embed.Kind {
 		return embed.CodeQuery
 	}
 	return embed.Query
-}
-
-// benchResult is the shape of results/results.json.
-type benchResult struct {
-	Model    string           `json:"model"`
-	Docs     int              `json:"docs"`
-	Queries  int              `json:"queries"`
-	HitsAt1  int              `json:"hits_at_1"`
-	HitsAt5  int              `json:"hits_at_5"`
-	MRRSum   float64          `json:"mrr_sum"`
-	PerGroup map[string]group `json:"per_group"`
-}
-
-// group counts hits per question group, always as counts (spec 03).
-type group struct {
-	HitsAt1   int `json:"hits_at_1"`
-	HitsAt5   int `json:"hits_at_5"`
-	Questions int `json:"questions"`
 }
 
 // modelSearcher pairs one bench searcher with an embedder, so a failure can
@@ -246,18 +243,27 @@ func runBench(args []string) error {
 	// The privacy warning (spec 04) goes before anything is sent to Gemini:
 	// how many texts and to which service. Without -allow-cloud, Gemini is
 	// never contacted and the run says it was skipped.
+	geminiSkipped := false
 	willUseGemini := contains(list, modelGemini)
 	if willUseGemini && !*allowCloud {
 		fmt.Fprintf(os.Stderr, "Gemini Embedding 2 (Gemini API): bench would send %d texts (%d documents + %d questions) to that service.\n",
 			len(docs)+len(queries), len(docs), len(queries))
 		fmt.Fprintln(os.Stderr, skippedGeminiNote)
 		willUseGemini = false
+		geminiSkipped = true
 	}
 	for _, name := range list {
 		if name == modelFake {
 			fmt.Println(fakeBanner)
 			break
 		}
+	}
+
+	// The vector cache goes inside -out for a collection that is not
+	// testdata (spec 04); testdata keeps the default ".cache/" (spec 05).
+	cacheDir := ""
+	if dataDir != defaultDataDir {
+		cacheDir = outDir
 	}
 
 	// One full-size searcher per model; crossovers join only when both real
@@ -277,7 +283,7 @@ func runBench(args []string) error {
 		if err != nil {
 			return err
 		}
-		s.SetCacheDir(outDir) // the vector cache goes inside -out
+		s.SetCacheDir(cacheDir) // the vector cache goes inside -out for a non-testdata collection
 		searchers = append(searchers, modelSearcher{s, emb})
 		if name == modelGemma {
 			gemmaEmb = emb
@@ -285,13 +291,16 @@ func runBench(args []string) error {
 			geminiEmb = emb
 		}
 	}
+	// The report counts only the tokens the responses reported in
+	// usageMetadata; Ollama reports none, and its cost stays out (never
+	// estimated, C11).
 	if gemmaEmb != nil && geminiEmb != nil {
 		for _, cross := range [2][2]embed.Embedder{{gemmaEmb, geminiEmb}, {geminiEmb, gemmaEmb}} {
 			s := eval.NewCrossover(cross[0], cross[1])
 			if s == nil {
 				continue
 			}
-			s.SetCacheDir(outDir)
+			s.SetCacheDir(cacheDir) // inside -out only for a non-testdata collection
 			// The ask side (cross[1]) goes first so its failure explains
 			// the error first; the index side is the fallback candidate.
 			searchers = append(searchers, modelSearcher{s, cross[1]}, modelSearcher{s, cross[0]})
@@ -306,30 +315,131 @@ func runBench(args []string) error {
 
 	// The report carries no text, title, file name or question: only
 	// identifiers and figures.
-	note := strings.Builder{}
-	if willUseGemini {
-		fmt.Fprintf(&note, "Models: %s\n", strings.Join(list, ", "))
-	} else {
-		fmt.Fprintf(&note, "Models: %s. %s\n", strings.Join(list, ", "), skippedGeminiNote)
+	notes := []string{fmt.Sprintf("Models: %s", strings.Join(list, ", "))}
+	if geminiSkipped {
+		notes = append(notes, skippedGeminiNote)
 	}
 	if !*latency {
-		fmt.Fprintf(&note, "%s\n", latencyNotMeasured)
+		notes = append(notes, latencyNotMeasured)
 	}
 
-	var results []eval.SearchResults
+	var inputs []eval.SearchInput
+	byName := map[string]eval.SearchResults{}
 	for _, s := range searchers {
 		res, err := eval.RunSearcher(context.Background(), s.searcher, evDocs, evQueries)
 		if err != nil {
 			return fmt.Errorf("%s: %w", s.searcher.Name(), explainError(s.emb, err))
 		}
-		results = append(results, res)
 		for _, line := range strings.Split(strings.TrimRight(res.Report(), "\n"), "\n") {
 			fmt.Println(line)
 		}
+		byName[s.searcher.Name()] = res
+		inputs = append(inputs, eval.SearchInput{
+			Name:     s.searcher.Name(),
+			Results:  res,
+			SizeByte: s.searcher.SizeBytes(),
+		})
+	}
+
+	// Latency: with -latency, one warm-up question and every question one
+	// at a time, without cache, for each model at full size (spec 05).
+	if *latency {
+		for _, s := range searchers {
+			ls, ok := s.searcher.(eval.LatencySearcher)
+			if !ok {
+				continue
+			}
+			samples, err := ls.MeasureLatency(context.Background(), evDocs, evQueries)
+			if err != nil {
+				return fmt.Errorf("%s: %w", s.searcher.Name(), explainError(s.emb, err))
+			}
+			median, p95 := eval.LatencyStats(samples)
+			for i := range inputs {
+				if inputs[i].Name == s.searcher.Name() {
+					inputs[i].MedianMs = median
+					inputs[i].P95Ms = p95
+					inputs[i].Latency = true
+				}
+			}
+		}
+	}
+
+	// The spec 05 comparisons, only when both searches ran: each full-size
+	// model against BM25, gemma-768 against gemini-3072 and gemma-768
+	// against gemini-768. The verdict comes from eval.Compare.
+	pairs := [][2]string{{"bm25", gemmaFullSearcher}, {"bm25", geminiFullSearcher}, {gemmaFullSearcher, geminiFullSearcher}, {gemmaFullSearcher, gemini768Searcher}}
+	comparisons := []eval.Comparison{}
+	for _, p := range pairs {
+		a, ok1 := byName[p[0]]
+		b, ok2 := byName[p[1]]
+		if ok1 && ok2 {
+			comparisons = append(comparisons, eval.Compare(a, b))
+		}
+	}
+
+	// The crossover verdicts, each cross against the worse of the two
+	// models run alone at 768 (spec 03).
+	crosses := []eval.CrossoverResult{}
+	if g768, ok1 := byName[gemmaFullSearcher]; ok1 {
+		if g3072, ok2 := byName[geminiFullSearcher]; ok2 {
+			crosses = append(crosses, eval.CompareCrossover(gemmaAskGeminiSearcher, g3072, g768))
+		}
+	}
+	if g3072, ok1 := byName[geminiFullSearcher]; ok1 {
+		if g768, ok2 := byName[gemmaFullSearcher]; ok2 {
+			crosses = append(crosses, eval.CompareCrossover(geminiAskGemmaSearcher, g768, g3072))
+		}
+	}
+
+	// Per question, its identifier and its rank in each search (spec 05):
+	// identifiers only, never the question text (B4).
+	ranks := make([]eval.QuestionRank, 0, len(evQueries))
+	for _, q := range evQueries {
+		qr := eval.QuestionRank{ID: q.ID, Ranks: map[string]int{}}
+		for _, s := range searchers {
+			if res, ok := byName[s.searcher.Name()]; ok {
+				qr.Ranks[s.searcher.Name()] = res.RankOfID[q.ID]
+			}
+		}
+		ranks = append(ranks, qr)
+	}
+
+	// Token counts: the measured input tokens from usageMetadata for
+	// Gemini; Ollama reports none and the report says "tokens not
+	// reported". A count is never estimated (spec 05, C11).
+	tokens := map[string]int64{}
+	if g, ok := geminiEmb.(*embed.GeminiEmbedder); ok {
+		if n := g.InputTokens(); n > 0 {
+			for name := range byName {
+				if strings.HasPrefix(name, geminiModelTag+"-") || strings.Contains(name, "ask-"+geminiModelTag) {
+					tokens[name] = n
+				}
+			}
+		}
+	}
+	for i := range inputs {
+		inputs[i].InputTokens = tokens[inputs[i].Name]
+	}
+
+	run, err := buildRunInfo(dataDir, list, willUseGemini)
+	if err != nil {
+		return err
 	}
 
 	// Both files are written at the end, and only if everything went well.
-	if err := writeBenchReport(outDir, note.String(), results); err != nil {
+	if err := eval.WriteBenchReport(outDir, eval.ReportOptions{
+		Models:        list,
+		Notes:         notes,
+		Docs:          len(evDocs),
+		Queries:       len(evQueries),
+		GeminiSkipped: geminiSkipped,
+		Run:           run,
+		Searches:      inputs,
+		Comparisons:   comparisons,
+		Crossovers:    crosses,
+		Latency:       *latency,
+		Questions:     ranks,
+	}); err != nil {
 		return err
 	}
 	fmt.Printf("wrote %s/results.json and %s/summary.md\n", outDir, outDir)
@@ -431,70 +541,115 @@ func evalQueries(queries []query) []eval.Question {
 	return out
 }
 
-// writeBenchReport writes the bench report: results.json with the notes and
-// the results of every searcher, and summary.md saying the same in tables.
-// It is called at the end, and only after every searcher finished.
-func writeBenchReport(dir, notes string, results []eval.SearchResults) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("creating %s/: %w", dir, err)
+// buildRunInfo fills the "run" section of the report (spec 05): date, commit,
+// Go version, operating system, processor, the Ollama version and model
+// digest, the Gemini model and the SHA-256 of corpus.jsonl and queries.jsonl.
+// It reads the environment only to describe it; no credential is read or
+// reported.
+func buildRunInfo(dataDir string, list []string, willUseGemini bool) (eval.RunInfo, error) {
+	run := eval.RunInfo{
+		Date:        time.Now().UTC().Format(time.RFC3339),
+		GoVersion:   runtime.Version(),
+		OS:          runtime.GOOS,
+		Processor:   runtime.GOARCH,
+		GeminiModel: geminiModelTag,
 	}
-	jsonOut := struct {
-		Notes     string               `json:"notes"`
-		Results   []eval.SearchResults `json:"results"`
-		WrittenAt string               `json:"written_at"`
-	}{}
-	jsonOut.Results = results
-	data, err := json.MarshalIndent(jsonOut, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshalling results.json: %w", err)
+	var err error
+	if run.Commit, err = gitCommit(); err != nil {
+		return run, err
 	}
-	if err := os.WriteFile(dir+"/results.json", append(data, '\n'), 0o644); err != nil {
-		return fmt.Errorf("writing results.json: %w", err)
+	if run.CorpusSHA256, err = fileSHA256(filepath.Join(dataDir, "corpus.jsonl")); err != nil {
+		return run, err
 	}
-	var sb strings.Builder
-	if strings.TrimSpace(notes) != "" {
-		sb.WriteString(strings.TrimSpace(notes) + "\n\n")
+	if run.QueriesSHA256, err = fileSHA256(filepath.Join(dataDir, "queries.jsonl")); err != nil {
+		return run, err
 	}
-	sb.WriteString("# Benchmark summary\n\n")
-	sb.WriteString("## Results\n\n")
-	sb.WriteString("| Search | Hits@1 | Hits@5 | MRR@10 | Questions |\n|---|---|---|---|---|\n")
-	for _, r := range results {
-		fmt.Fprintf(&sb, "| %s | %d/%d | %d/%d | %.4f | %d |\n",
-			r.Name, r.Hits1, r.Total.Total, r.Hits5, r.Total.Total, r.MeanMRR, r.Total.Total)
-	}
-	for _, r := range results {
-		if len(r.ByGroup) == 0 && len(r.ByStyle) == 0 {
-			continue
+	if contains(list, modelGemma) {
+		v, digest, derr := ollamaVersionDigest()
+		if derr != nil {
+			// The run still measures; the report says what is unknown.
+			v, digest = "unavailable", "unavailable"
 		}
-		sb.WriteString("\n## " + r.Name + "\n\n")
-		writeSegments(&sb, "By group", r.ByGroup)
-		writeSegments(&sb, "By style", r.ByStyle)
+		run.OllamaVersion = v
+		run.OllamaDigest = digest
 	}
-	if err := os.WriteFile(dir+"/summary.md", []byte(sb.String()), 0o644); err != nil {
-		return fmt.Errorf("writing summary.md: %w", err)
+	if !willUseGemini {
+		// Gemini was not measured; the report must not imply it was.
+		run.GeminiModel = "not measured (" + geminiModelTag + ")"
 	}
-	return nil
+	return run, nil
 }
 
-// writeSegments writes one by-group or by-style table with hit counts,
-// always as n/total (spec 03).
-func writeSegments(sb *strings.Builder, title string, seg map[string]eval.SummaryRow) {
-	if len(seg) == 0 {
-		return
+// gitCommit returns the short hash of HEAD, or "unknown" outside a checkout.
+func gitCommit() (string, error) {
+	out, err := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
+	if err != nil {
+		return "unknown", nil
 	}
-	fmt.Fprintf(sb, "### %s\n\n", title)
-	fmt.Fprintf(sb, "| Segment | Hits@1 | Hits@5 | MRR@10 | Questions |\n|---|---|---|---|---|\n")
-	keys := make([]string, 0, len(seg))
-	for k := range seg {
-		keys = append(keys, k)
+	return strings.TrimSpace(string(out)), nil
+}
+
+// fileSHA256 returns the hex SHA-256 digest of one file's contents.
+func fileSHA256(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", path, err)
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		row := seg[k]
-		fmt.Fprintf(sb, "| %s | %d/%d | %d/%d | %.4f | %d |\n",
-			k, row.Hits1, row.Total, row.Hits5, row.Total, row.MRRSum, row.Total)
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("%x", sum), nil
+}
+
+// ollamaVersionDigest asks the local Ollama server for its version and for
+// the digest of the measured model, through /api/version and /api/tags. It
+// never reads or reports credentials.
+func ollamaVersionDigest() (version, digest string, err error) {
+	host := os.Getenv("OLLAMA_HOST")
+	if host == "" {
+		host = defaultOllamaHost
 	}
-	sb.WriteString("\n")
+	vresp, err := httpGetJSON(host + "/api/version")
+	if err != nil {
+		return "", "", err
+	}
+	version, _ = vresp["version"].(string)
+	tresp, err := httpGetJSON(host + "/api/tags")
+	if err != nil {
+		return "", "", err
+	}
+	models, _ := tresp["models"].([]any)
+	for _, m := range models {
+		row, _ := m.(map[string]any)
+		if name, _ := row["name"].(string); name == gemmaModelTag {
+			if d, _ := row["digest"].(string); d != "" {
+				digest = d
+			}
+		}
+	}
+	if version == "" {
+		version = "unknown"
+	}
+	if digest == "" {
+		digest = "unknown"
+	}
+	return version, digest, nil
+}
+
+// httpGetJSON GETs one URL and decodes its JSON object. It is used only for
+// the local Ollama endpoints that describe the server, never for embeddings.
+func httpGetJSON(url string) (map[string]any, error) {
+	resp, err := http.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+	}
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // newEmbedder builds the embedder for a model name, with the actionable
