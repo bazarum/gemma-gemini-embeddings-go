@@ -55,7 +55,7 @@ func TestCompareSearchers(t *testing.T) {
 	if v := CompareSearchers(5, 0); v != "empate en esta muestra" {
 		t.Errorf("difference 5: got %q", v)
 	}
-	if v := CompareSearchers(6, 0); v != "empate en esta muestra" {
+	if v := CompareSearchers(6, 0); v == "empate en esta muestra" {
 		t.Errorf("difference 6: got %q, want not a tie", v)
 	}
 }
