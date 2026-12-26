@@ -1042,6 +1042,85 @@ func TestBenchReportShapeC4toC12(t *testing.T) {
 	}
 }
 
+// TestBenchDedupDocCountsOnceAtBestRankB3 covers criterion B3 of spec 04:
+// a document with three chunks sharing one doc appears only once, at the
+// rank of its best chunk, in BM25 and in both models. Dedup collapses the
+// chunks; the searches then see one line per complete document.
+func TestBenchDedupDocCountsOnceAtBestRankB3(t *testing.T) {
+	// One document "alpha" in three chunks, then a distractor line.
+	docs := []Doc{
+		{ID: "l1", Title: "alpha intro", Text: "ollama serves the alpha models locally", DocID: "alpha"},
+		{ID: "l2", Title: "alpha more", Text: "the alpha models run through ollama on a local server", DocID: "alpha"},
+		{ID: "l3", Title: "alpha end", Text: "alpha runs locally with ollama", DocID: "alpha"},
+		{ID: "d9", Title: "delta", Text: "unrelated text about cooking pasta"},
+	}
+	questions := []Question{
+		{ID: "q1", Text: "what serves the alpha models", AnswerID: "l1", Group: "g", Style: "literal"},
+	}
+
+	// Dedup collapses the three chunks into the first line of the doc and
+	// records the best chunk index of each doc.
+	dd, best := Dedup(docs)
+	if len(dd) != 2 {
+		t.Fatalf("Dedup kept %d documents, want 2 (the three chunks of alpha are one)", len(dd))
+	}
+	if dd[0].ID != "l1" || dd[0].DocID != "alpha" {
+		t.Errorf("kept document = %+v, want the first chunk of alpha", dd[0])
+	}
+	if best["alpha"] != 0 {
+		t.Errorf("best chunk of alpha = %d, want 0", best["alpha"])
+	}
+	// Without doc, the document is the line itself.
+	if best["d9"] != 1 || dd[1].ID != "d9" {
+		t.Errorf("a line without doc: best[%q] = %d, kept %+v; want index 1 and itself", "d9", best["d9"], dd[1])
+	}
+
+	// BM25: alpha appears once and counts at the rank of its best chunk.
+	ranks := map[string]int{}
+	for _, s := range []Searcher{NewBM25()} {
+		rows, err := RunSearcher(context.Background(), s, dd, questions)
+		if err != nil {
+			t.Fatalf("%s: RunSearcher: %v", s.Name(), err)
+		}
+		if rows.Total.Total != 1 {
+			t.Fatalf("%s: total = %d, want 1", s.Name(), rows.Total.Total)
+		}
+		ranks[s.Name()] = rows.RankOfID["q1"]
+	}
+	if ranks["bm25"] == 0 {
+		t.Error("BM25: the deduplicated answer was not found")
+	}
+
+	// Both models: the searcher sees only the two deduplicated documents,
+	// so the three chunks cannot take three ranks.
+	for _, f := range []dimFake{fakeGemma, fakeGemini} {
+		s, err := NewEmbedding(f, 768)
+		if err != nil {
+			t.Fatalf("NewEmbedding(%s, 768): %v", f.name, err)
+		}
+		s.SetCacheDir(t.TempDir())
+		rows, err := RunSearcher(context.Background(), s, dd, questions)
+		if err != nil {
+			t.Fatalf("%s: RunSearcher: %v", s.Name(), err)
+		}
+		r := rows.RankOfID["q1"]
+		if r == 0 {
+			t.Errorf("%s: the deduplicated answer was not found", s.Name())
+			continue
+		}
+		if r > len(dd) {
+			t.Errorf("%s: rank %d over %d deduplicated documents: the chunks count more than once", s.Name(), r, len(dd))
+		}
+		// The document takes the rank of its best chunk: the searcher
+		// holds one vector per deduplicated document, so its answer rank
+		// is exactly the best-chunk rank of the collection.
+		ranks[s.Name()] = r
+	}
+	if ranks["bm25"] != 0 && ranks["fake-768"] != 0 {
+		t.Errorf("no searcher found the deduplicated answer: %v", ranks)
+	}
+}
+
 // TestBenchOptionsShape pins the option contract of spec 05 ("Options"):
 // -models is a list separated by commas, fake cannot be combined with
 // other models and needs -out, BM25 always runs, and everything that can

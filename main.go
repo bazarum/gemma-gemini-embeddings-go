@@ -63,14 +63,20 @@ const defaultOllamaHost = "http://localhost:11434"
 var errMissingGeminiKey = errors.New(
 	"GEMINI_API_KEY is not set. Set it in your environment (for example: export GEMINI_API_KEY=...) and try again.")
 
-// doc is one line of testdata/corpus.jsonl.
+// doc is one line of testdata/corpus.jsonl. Doc is the optional "doc"
+// field: the identifier of the complete document when several chunks share
+// it (spec 04, "Long texts").
 type doc struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Text  string `json:"text"`
+	Doc   string `json:"doc,omitempty"`
 }
 
-// query is one line of testdata/queries.jsonl.
+// query is one line of testdata/queries.jsonl. Group is the question's
+// group, read from the data of -data: the count rules of spec 03 only
+// apply to testdata/, and the groups of another collection come from its
+// own files (spec 04).
 type query struct {
 	ID       string `json:"id"`
 	Question string `json:"question"`
@@ -235,6 +241,10 @@ func runBench(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Chunks sharing a doc are one document: it counts once, at the rank
+	// of its best chunk (spec 04, "Long texts"). The program never chunks;
+	// it receives the chunks ready-made.
+	docs = dedupDocs(docs)
 	emb, err := newEmbedder(modelName(*model))
 	if err != nil {
 		return err
@@ -390,6 +400,23 @@ func ollamaError(err error) error {
 			gemmaModelTag, gemmaModelTag, err)
 	}
 	return err
+}
+
+// dedupDocs collapses the chunks of the corpus into complete documents
+// with eval.Dedup (spec 04): lines sharing a doc become one document that
+// counts once, keeping the first line's text. Without doc, the line is
+// its own document.
+func dedupDocs(docs []doc) []doc {
+	evalDocs := make([]eval.Doc, len(docs))
+	for i, d := range docs {
+		evalDocs[i] = eval.Doc{ID: d.ID, Title: d.Title, Text: d.Text, DocID: d.Doc}
+	}
+	deduped, _ := eval.Dedup(evalDocs)
+	out := make([]doc, len(deduped))
+	for i, d := range deduped {
+		out[i] = doc{ID: d.ID, Title: d.Title, Text: d.Text, Doc: d.DocID}
+	}
+	return out
 }
 
 // docIDs returns the identifiers of docs, in collection order.

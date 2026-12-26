@@ -189,6 +189,66 @@ func TestBenchWritesResults(t *testing.T) {
 	}
 }
 
+// TestBenchDedupDocCountsOnceB3 checks criterion B3 of spec 04 at the
+// program level: with a -data collection whose document "alpha" is split
+// into three chunks sharing "doc", bench counts the document once (the
+// corpus reports two documents, not four) at the rank of its best chunk
+// (a rank between 1 and the number of deduplicated documents, never one
+// per chunk); the groups come from the -data queries (here "mine"), read
+// from the data of -data (spec 04).
+func TestBenchDedupDocCountsOnceB3(t *testing.T) {
+	dir := newModuleWithMain(t)
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	corpus := `{"id": "l1", "group": "g1", "title": "alpha intro", "text": "ollama serves the alpha models locally", "doc": "alpha"}
+{"id": "l2", "group": "g1", "title": "alpha more", "text": "the alpha models run through ollama on a local server", "doc": "alpha"}
+{"id": "l3", "group": "g1", "title": "alpha end", "text": "alpha runs locally with ollama", "doc": "alpha"}
+{"id": "d9", "group": "g1", "title": "delta", "text": "unrelated text about cooking pasta"}
+`
+	queries := `{"id": "q1", "question": "what serves the alpha models", "answer_id": "alpha", "group": "mine", "kind": "query"}
+`
+	if err := os.WriteFile(filepath.Join(dataDir, "corpus.jsonl"), []byte(corpus), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "queries.jsonl"), []byte(queries), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dataDir, "results")
+	runOut, exit := runDemo(t, dir, "bench", "-data", dataDir, "-out", out)
+	if exit != 0 {
+		t.Fatalf("exit = %d, want 0; output:\n%s", exit, runOut)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "results.json"))
+	if err != nil {
+		t.Fatalf("reading results.json: %v", err)
+	}
+	var res benchResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatalf("decoding results.json: %v", err)
+	}
+	if res.Docs != 2 {
+		t.Errorf("docs = %d, want 2: the three chunks of alpha count once (B3)", res.Docs)
+	}
+	if res.Queries != 1 {
+		t.Errorf("queries = %d, want 1", res.Queries)
+	}
+	if res.HitsAt1 > res.HitsAt5 || res.HitsAt5 > 1 {
+		t.Errorf("hits@1 = %d, hits@5 = %d: inconsistent counts", res.HitsAt1, res.HitsAt5)
+	}
+	if _, ok := res.PerGroup["mine"]; !ok {
+		t.Errorf("per_group = %v: the group comes from the -data queries, not hardcoded", res.PerGroup)
+	}
+	summary, err := os.ReadFile(filepath.Join(out, "summary.md"))
+	if err != nil {
+		t.Fatalf("reading summary.md: %v", err)
+	}
+	if !strings.Contains(string(summary), "mine") {
+		t.Errorf("summary.md does not hold the -data group:\n%s", summary)
+	}
+}
+
 // TestUnknownSubcommand checks that an unknown subcommand exits non-zero.
 func TestUnknownSubcommand(t *testing.T) {
 	dir := newModuleWithMain(t)

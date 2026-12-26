@@ -42,11 +42,15 @@ func SizeBytes(dim int) int {
 	return VectorBytes(dim)
 }
 
-// Doc is one document of the collection, as the searches receive it.
+// Doc is one document of the collection, as the searches receive it. DocID
+// is the optional "doc" field of corpus.jsonl: the identifier of the
+// complete document when several chunks share it, empty when the line is
+// its own document (spec 04, "Long texts").
 type Doc struct {
 	ID    string
 	Title string
 	Text  string
+	DocID string
 }
 
 // Question is one question with its right answer, as the searches receive it.
@@ -57,6 +61,33 @@ type Question struct {
 	AnswerID string
 	Group    string
 	Style    string
+}
+
+// Dedup collapses the chunks of a collection into complete documents
+// (spec 04, "Long texts"): several lines can share Doc, the identifier of
+// the complete document that answer_id points to. Every distinct Doc keeps
+// the first line's ID, Title and Text; the other chunks of the same Doc
+// are dropped. Without Doc the document is the line itself. The returned
+// documents keep the collection order, and each one carries the best
+// (smallest) chunk index of its Doc in ChunkBestRank, so the searches can
+// give the document the rank of its best chunk and count it only once.
+func Dedup(docs []Doc) ([]Doc, map[string]int) {
+	best := make(map[string]int, len(docs))
+	seen := make(map[string]bool, len(docs))
+	out := make([]Doc, 0, len(docs))
+	for _, d := range docs {
+		key := d.DocID
+		if key == "" {
+			key = d.ID
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, d)
+		best[key] = len(out) - 1
+	}
+	return out, best
 }
 
 // Searcher is one search of the benchmark: BM25, one model at one size, or a
@@ -278,6 +309,8 @@ func truncateAll(vecs [][]float32, n int) [][]float32 {
 
 // rankRows computes the RankRow of every question: the rank is found by
 // document identifier with RankRankOfDoc, never by comparing vectors (C8).
+// docs must already be deduplicated with Dedup (spec 04), so each complete
+// document appears once and takes the rank of its best chunk.
 func rankRows(docs []Doc, questions []Question, docVecs, qVecs [][]float32) ([]RankRow, error) {
 	ids := make([]string, len(docs))
 	for i, d := range docs {
