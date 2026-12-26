@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -249,6 +250,208 @@ func TestReportWriter(t *testing.T) {
 	if _, err := os.Stat(filepath.Join("results")); err == nil {
 		if entries, _ := os.ReadDir(filepath.Join("results")); len(entries) > 0 {
 			t.Error("results/ must stay empty")
+		}
+	}
+}
+
+// dimFakeEmbedder is a test embedder with a fixed dimension, a configurable
+// batch size and an optional failure on the Nth Embed call. It declares its
+// requested dimension through DimEmbedder and its batch size through
+// BatchEmbedder, so the cache knows both before asking. No network, no
+// Ollama, no credentials.
+type dimFakeEmbedder struct {
+	mu        sync.Mutex
+	name      string
+	dim       int
+	batchSize int
+	failCall  int // 0 means never fail; otherwise fail on this Embed call
+	calls     int
+}
+
+func (f *dimFakeEmbedder) Name() string { return f.name }
+
+func (f *dimFakeEmbedder) RequestedDim() int { return f.dim }
+
+func (f *dimFakeEmbedder) BatchSize() int { return f.batchSize }
+
+func (f *dimFakeEmbedder) Embed(_ context.Context, texts []embed.Text) ([][]float32, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.failCall > 0 && f.calls == f.failCall {
+		return nil, errors.New("simulated embedder failure")
+	}
+	out := make([][]float32, len(texts))
+	for i := range texts {
+		v := make([]float32, f.dim)
+		for j := range v {
+			v[j] = float32(i) + float32(j)/float32(f.dim)
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+// TestCacheRefetchesWrongSizeAndCorruptFiles checks the cache rule of
+// spec 05: a stored entry is a hit only when the dimension in its file name
+// times 4 equals the file size. A file with the wrong size (a multiple of 4
+// but not dim*4) and a file whose bytes are not decodable (not a multiple
+// of 4) both count as missing and are asked again, never returned as an
+// error.
+func TestCacheRefetchesWrongSizeAndCorruptFiles(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, ".cache")
+
+	texts := []embed.Text{
+		{ID: "a", Body: "alpha", Kind: embed.Document},
+		{ID: "b", Body: "beta", Kind: embed.Document},
+	}
+	const dim = 32
+	fake := &dimFakeEmbedder{name: "fake", dim: dim}
+
+	// First pass: the embedder is asked and one .vec file of dim*4 bytes is
+	// written per text.
+	first, err := CachedEmbed(context.Background(), fake, texts, cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != len(texts) {
+		t.Fatalf("got %d vectors, want %d", len(first), len(texts))
+	}
+	for i, v := range first {
+		if len(v) != dim {
+			t.Errorf("vector %d has dimension %d, want %d", i, len(v), dim)
+		}
+	}
+
+	// Locate the two cache files and corrupt them: one with the wrong size
+	// (a multiple of 4 but not dim*4), the other with bytes that are not a
+	// multiple of 4 (undecodable).
+	docDir := filepath.Join(cacheDir, "fake", "document")
+	entries, err := os.ReadDir(docDir)
+	if err != nil || len(entries) != len(texts) {
+		t.Fatalf("cache dir has %d entries, want %d (err %v)", len(entries), len(texts), err)
+	}
+	var wrongSizePath, undecodablePath string
+	for _, e := range entries {
+		p := filepath.Join(docDir, e.Name())
+		info, err := e.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() == int64(dim*4) {
+			// First good file becomes the wrong-size one; the second becomes
+			// the undecodable one.
+			if wrongSizePath == "" {
+				wrongSizePath = p
+			} else {
+				undecodablePath = p
+			}
+		}
+	}
+	if wrongSizePath == "" || undecodablePath == "" {
+		t.Fatalf("could not locate both cache files (wrong=%q undec=%q)", wrongSizePath, undecodablePath)
+	}
+	// Wrong size: a multiple of 4 but not dim*4 (8 bytes, while a full
+	// vector is 32*4 = 128 bytes).
+	if err := os.WriteFile(wrongSizePath, make([]byte, 8), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Undecodable: 3 bytes, not a multiple of 4.
+	if err := os.WriteFile(undecodablePath, make([]byte, 3), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Second pass: exactly those two texts are asked again, and the returned
+	// vectors match the first pass.
+	callsBefore := fake.calls
+	second, err := CachedEmbed(context.Background(), fake, texts, cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.calls != callsBefore+1 {
+		t.Errorf("embedder calls went from %d to %d, want exactly one more (both texts refetched)", callsBefore, fake.calls)
+	}
+	if len(second) != len(texts) {
+		t.Fatalf("got %d vectors, want %d", len(second), len(texts))
+	}
+	for i := range texts {
+		if len(second[i]) != dim {
+			t.Errorf("vector %d has dimension %d, want %d", i, len(second[i]), dim)
+		}
+		for j := range second[i] {
+			if second[i][j] != first[i][j] {
+				t.Errorf("vector %d differs at %d after refetch", i, j)
+			}
+		}
+	}
+
+	// Third pass: the cache is whole again, nothing is asked.
+	callsAfter := fake.calls
+	if _, err := CachedEmbed(context.Background(), fake, texts, cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if fake.calls != callsAfter {
+		t.Errorf("third pass called the embedder again: %d -> %d", callsAfter, fake.calls)
+	}
+}
+
+// TestCacheFailedBatchKeepsEarlierVectors checks the request rule of
+// spec 05: batches already received stay in the cache, so a run that fails
+// on a later batch leaves the vectors of the earlier batches on disk and
+// the next run continues from there. The embedder fails on its second
+// Embed call; the first batch's vectors must be usable on the next run.
+func TestCacheFailedBatchKeepsEarlierVectors(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, ".cache")
+
+	// Four texts, batch size 2: the first Embed call covers texts 0 and 1,
+	// the second (failing) call covers texts 2 and 3.
+	texts := []embed.Text{
+		{ID: "a", Body: "alpha", Kind: embed.Document},
+		{ID: "b", Body: "beta", Kind: embed.Document},
+		{ID: "c", Body: "gamma", Kind: embed.Document},
+		{ID: "d", Body: "delta", Kind: embed.Document},
+	}
+	const dim = 32
+	fake := &dimFakeEmbedder{name: "fake", dim: dim, batchSize: 2, failCall: 2}
+
+	// First run: the second Embed call fails, so the run ends with an error.
+	_, err := CachedEmbed(context.Background(), fake, texts, cacheDir)
+	if err == nil {
+		t.Fatal("expected the failed batch to end the run with an error")
+	}
+	if fake.calls != 2 {
+		t.Errorf("embedder calls = %d, want 2 (first batch ok, second failed)", fake.calls)
+	}
+
+	// The first batch's vectors (texts 0 and 1) must be on disk.
+	docDir := filepath.Join(cacheDir, "fake", "document")
+	entries, err := os.ReadDir(docDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("cache has %d files, want 2 (the first batch)", len(entries))
+	}
+
+	// Second run: the embedder no longer fails; only the two missing texts
+	// (2 and 3) are asked, and the first batch comes from the cache.
+	fake.failCall = 0
+	fake.calls = 0
+	vecs, err := CachedEmbed(context.Background(), fake, texts, cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vecs) != len(texts) {
+		t.Fatalf("got %d vectors, want %d", len(vecs), len(texts))
+	}
+	if fake.calls != 1 {
+		t.Errorf("second run made %d Embed calls, want 1 (only the missing batch)", fake.calls)
+	}
+	for i, v := range vecs {
+		if len(v) != dim {
+			t.Errorf("vector %d has dimension %d, want %d", i, len(v), dim)
 		}
 	}
 }

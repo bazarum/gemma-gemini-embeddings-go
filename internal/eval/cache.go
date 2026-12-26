@@ -8,10 +8,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gemma-gemini-embeddings-go/internal/embed"
 )
+
+// float32Bytes is the size of one float32 value in bytes: the cache stores
+// one vector as len(vec)*4 bytes, little-endian.
+const float32Bytes = 4
 
 // kindNames gives a stable, path-safe name to each embed.Kind.
 var kindNames = map[embed.Kind]string{
@@ -28,12 +33,39 @@ func kindName(k embed.Kind) string {
 	return fmt.Sprintf("kind%d", int(k))
 }
 
-// cacheKey returns the SHA-256 of the cache key: the model and the exact
-// prefixed text sent (spec 05, "Cache"). The kind and the dimension live
-// in the file name, and the hash input keeps a separator so changing one
-// part cannot collide with a change in another. The hash covers the full
-// digest so a changed text never matches an old file.
-func cacheKey(modelName string, t embed.Text) [sha256.Size]byte {
+// DimEmbedder is the optional seam through which an embedder declares the
+// number of dimensions it requests. The cache key covers the model, the
+// requested dimensions and the exact prefixed text together (spec 05,
+// "Cache"); an embedder that declares its requested dimension lets the
+// cache know it before asking, and an embedder that does not is served its
+// full output, whose length is the requested dimension once the first
+// vector arrives.
+type DimEmbedder interface {
+	embed.Embedder
+	RequestedDim() int
+}
+
+// BatchEmbedder is the optional seam through which an embedder declares the
+// number of texts it takes per Embed call. The cache asks for the missing
+// texts in batches of that size, writing each vector as it is received
+// before the next batch is asked, so a failed run keeps the vectors of the
+// batches already received (spec 05, "Requests"). An embedder that does not
+// implement BatchEmbedder is asked for all the missing texts in one call.
+type BatchEmbedder interface {
+	embed.Embedder
+	BatchSize() int
+}
+
+// textKey returns the SHA-256 of the lookup key: the model and the exact
+// prefixed text sent (spec 05, "Cache"), with a separator so changing one
+// part cannot collide with a change in another. The prefix comes from
+// embed.TextString, the single prefix function of the package: the cache
+// never builds its own prefixed text and holds no prefix literal. This key
+// locates the entry of a text without knowing its dimension yet; the file
+// name carries the dimension and the hit validates the stored size against
+// it. The hash covers the full digest so a changed text never matches an
+// old file.
+func textKey(modelName string, t embed.Text) [sha256.Size]byte {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\x00%s", modelName, embed.TextString(t))
 	return sha256.Sum256(h.Sum(nil))
@@ -41,10 +73,15 @@ func cacheKey(modelName string, t embed.Text) [sha256.Size]byte {
 
 // cachePath is the file holding the vector of one text, under cacheDir (a
 // ".cache" directory), under the model and kind directories, named by the
-// dimension and the SHA-256 over model, dimensions and the exact prefixed
-// text.
+// dimension and the SHA-256 over the model and the exact prefixed text. The
+// dimension is part of the cache identity: it travels in the file-name
+// prefix and the hit rule validates the stored size against it
+// (dimension*4 == file size), so a file whose size does not match its
+// dimension counts as missing. The hash covers the model and the text; the
+// requested dimension enters the key through the file name and the size
+// check, so a changed dimension never reuses an old file of another size.
 func cachePath(cacheDir string, modelName string, t embed.Text, dim int) string {
-	sum := cacheKey(modelName, t)
+	sum := textKey(modelName, t)
 	return filepath.Join(cacheDir, modelName, kindName(t.Kind),
 		fmt.Sprintf("%d-%x.vec", dim, sum))
 }
@@ -66,7 +103,9 @@ func encodeVec(vecs [][]float32) ([]byte, error) {
 	return buf, nil
 }
 
-// decodeVec reads float32 little-endian values back into one vector.
+// decodeVec reads float32 little-endian values back into one vector. It
+// returns nil when the data is not a multiple of 4 bytes: such a file is
+// corrupt and counts as missing, never an error.
 func decodeVec(data []byte) []float32 {
 	if len(data)%4 != 0 {
 		return nil
@@ -78,35 +117,154 @@ func decodeVec(data []byte) []float32 {
 	return out
 }
 
+// parseEntryDim reads the dimension from a "<dim>-<keyhash>.vec" file name.
+func parseEntryDim(name string) (int, bool) {
+	if !strings.HasSuffix(name, ".vec") {
+		return 0, false
+	}
+	head := strings.TrimSuffix(name, ".vec")
+	i := strings.LastIndex(head, "-")
+	if i <= 0 {
+		return 0, false
+	}
+	dim, err := strconv.Atoi(head[:i])
+	if err != nil || dim <= 0 {
+		return 0, false
+	}
+	return dim, true
+}
+
+// entryValid reports whether data holds exactly dim float32 values: the
+// stored length must be dim*4 bytes. The multiple-of-4 check inside
+// decodeVec alone is not enough; a wrong-size file is corrupt and counts as
+// missing.
+func entryValid(data []byte, dim int) bool {
+	if len(data) != dim*float32Bytes {
+		return false
+	}
+	return len(decodeVec(data)) == dim
+}
+
+// cacheEntry is one stored vector with its dimension.
+type cacheEntry struct {
+	dim  int
+	data []byte
+}
+
+// readCacheEntry returns the cached entry of t, or an empty entry when
+// there is no valid entry. The entry is located by the text key (model and
+// exact prefixed text) and validated against the dimension in its file
+// name: the stored length must be that dimension times 4, so a wrong-size
+// or undecodable file counts as missing (spec 05, "Cache") and the text is
+// asked again. Files are read at most once per text through the read-bytes
+// cache.
+func readCacheEntry(cacheDir string, modelName string, t embed.Text, readBytes *map[[sha256.Size]byte]cacheEntry) (cacheEntry, error) {
+	sum := textKey(modelName, t)
+	if v, ok := (*readBytes)[sum]; ok {
+		return v, nil
+	}
+	dir := filepath.Join(cacheDir, modelName, kindName(t.Kind))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			(*readBytes)[sum] = cacheEntry{}
+			return cacheEntry{}, nil
+		}
+		return cacheEntry{}, err
+	}
+	hexSum := fmt.Sprintf("%x", sum)
+	for _, entry := range entries {
+		name := entry.Name()
+		// Names are "<dim>-<keyhash>.vec": match on the text key so a hit
+		// is found before the dimension is known, then validate the stored
+		// size against the dimension in the file name.
+		if !strings.Contains(name, hexSum) {
+			continue
+		}
+		dim, ok := parseEntryDim(name)
+		if !ok {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return cacheEntry{}, err
+		}
+		if !entryValid(data, dim) {
+			// Wrong size or undecodable: corrupt, counts as missing.
+			(*readBytes)[sum] = cacheEntry{}
+			return cacheEntry{}, nil
+		}
+		vec := cacheEntry{dim: dim, data: data}
+		(*readBytes)[sum] = vec
+		return vec, nil
+	}
+	(*readBytes)[sum] = cacheEntry{}
+	return cacheEntry{}, nil
+}
+
 // CachedEmbed returns one vector per text, asking the embedder only for the
 // texts whose vector is not already in the cache. Vectors are stored as
 // float32 files under cacheDir (a ".cache" directory), one file per text,
-// keyed by model and exact prefixed text; the dimension asked goes in the
-// file name through the SHA-256 key. When the cache is complete no vector is
-// asked to the embedder again (acceptance criterion A8).
+// keyed by model, requested dimensions and exact prefixed text; the
+// requested dimension goes in the file name through the SHA-256 key. When
+// the cache is complete no vector is asked to the embedder again
+// (acceptance criterion A8). Each vector is written as it is received, so a
+// failed run keeps the vectors of the batches already received (spec 05,
+// "Requests").
 func CachedEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cacheDir string) ([][]float32, error) {
+	// The requested dimension is what the embedder returns: a DimEmbedder
+	// declares it up front; otherwise it is the length of the first
+	// received vector (the full output, the only vector stored).
+	dim := 0
+	if de, ok := e.(DimEmbedder); ok {
+		dim = de.RequestedDim()
+	}
+	return cachedEmbed(ctx, e, texts, cacheDir, dim)
+}
+
+// cachedEmbed is the shared implementation of CachedEmbed. A dim of 0 means
+// the requested dimension is unknown until the first vector arrives.
+func cachedEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cacheDir string, dim int) ([][]float32, error) {
+	if dim < 0 {
+		return nil, fmt.Errorf("negative requested dimension %d", dim)
+	}
 	out := make([][]float32, len(texts))
 	missing := make([]int, 0, len(texts))
 
-	// The dimension requested is unknown until the vector exists (it is
-	// the embedder's full output), so a hit is any file of this model/kind
-	// whose key hashes to the exact prefixed text.
-	readBytes := map[[sha256.Size]byte][]byte{}
+	readBytes := map[[sha256.Size]byte]cacheEntry{}
 	for i, t := range texts {
-		vec, err := readCacheForKey(cacheDir, e.Name(), t, &readBytes)
+		entry, err := readCacheEntry(cacheDir, e.Name(), t, &readBytes)
 		if err != nil {
 			return nil, err
 		}
-		if vec == nil {
+		if len(entry.data) == 0 {
 			missing = append(missing, i)
 			continue
 		}
-		out[i] = vec
+		if dim == 0 {
+			dim = entry.dim
+		}
+		out[i] = decodeVec(entry.data)
 	}
 
-	if len(missing) > 0 {
-		ask := make([]embed.Text, len(missing))
-		for j, i := range missing {
+	// The batch size: the embedder declares how many texts it takes per
+	// Embed call (BatchEmbedder); otherwise all the missing texts travel in
+	// one call. Each vector is written as it is received, before the next
+	// batch is asked, so a failed run keeps the earlier vectors.
+	batchSize := len(missing)
+	if be, ok := e.(BatchEmbedder); ok {
+		if n := be.BatchSize(); n > 0 {
+			batchSize = n
+		}
+	}
+
+	for start := 0; start < len(missing); start += batchSize {
+		end := start + batchSize
+		if end > len(missing) {
+			end = len(missing)
+		}
+		ask := make([]embed.Text, end-start)
+		for j, i := range missing[start:end] {
 			ask[j] = texts[i]
 		}
 		vecs, err := e.Embed(ctx, ask)
@@ -116,13 +274,19 @@ func CachedEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cach
 		if len(vecs) != len(ask) {
 			return nil, fmt.Errorf("embedder returned %d vectors for %d texts", len(vecs), len(ask))
 		}
-		for j, i := range missing {
+		for j, i := range missing[start:end] {
 			vec := vecs[j]
 			if len(vec) == 0 {
 				return nil, fmt.Errorf("empty vector for text %q", texts[i].ID)
 			}
+			if dim == 0 {
+				dim = len(vec)
+			} else if len(vec) != dim {
+				return nil, fmt.Errorf("embedder returned %d dimensions, want %d", len(vec), dim)
+			}
 			out[i] = vec
-			if err := writeCache(cacheDir, e.Name(), texts[i], vec); err != nil {
+			// Write as received: a failed run keeps the earlier vectors.
+			if err := writeCache(cacheDir, e.Name(), texts[i], dim, vec); err != nil {
 				return nil, err
 			}
 		}
@@ -131,49 +295,9 @@ func CachedEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cach
 	return out, nil
 }
 
-// readCacheForKey returns the cached vector of t, or nil when there is no
-// entry whose file hash matches cacheKey. A corrupt file or one with the
-// wrong size counts as missing (spec 05, "Cache"): its vector is not
-// returned and it will be re-asked. Files are read at most once per text
-// through the read-bytes cache.
-func readCacheForKey(cacheDir string, modelName string, t embed.Text, readBytes *map[[sha256.Size]byte][]byte) ([]float32, error) {
-	sum := cacheKey(modelName, t)
-	if v, ok := (*readBytes)[sum]; ok {
-		return decodeVec(v), nil
-	}
-	dir := filepath.Join(cacheDir, modelName, kindName(t.Kind))
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			(*readBytes)[sum] = nil
-			return nil, nil
-		}
-		return nil, err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		// Names are "<dim>-<keyhash>.vec": match on the key hash so that
-		// a hit works for any dimension of the same model and exact text.
-		if !strings.HasSuffix(name, ".vec") || !strings.Contains(name, fmt.Sprintf("%x", sum)) {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return nil, err
-		}
-		(*readBytes)[sum] = data
-		vec := decodeVec(data)
-		if len(vec) == 0 {
-			return nil, nil
-		}
-		return vec, nil
-	}
-	(*readBytes)[sum] = nil
-	return nil, nil
-}
-
-// writeCache stores one vector as float32 under cacheDir.
-func writeCache(cacheDir string, modelName string, t embed.Text, vec []float32) error {
+// writeCache stores one vector as float32 under cacheDir, at the requested
+// dimension, one file per text.
+func writeCache(cacheDir string, modelName string, t embed.Text, dim int, vec []float32) error {
 	data, err := encodeVec([][]float32{vec})
 	if err != nil {
 		return err
@@ -182,6 +306,6 @@ func writeCache(cacheDir string, modelName string, t embed.Text, vec []float32) 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	path := cachePath(cacheDir, modelName, t, len(vec))
+	path := cachePath(cacheDir, modelName, t, dim)
 	return os.WriteFile(path, data, 0o644)
 }
