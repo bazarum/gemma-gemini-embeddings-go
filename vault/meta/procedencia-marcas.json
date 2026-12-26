@@ -17,6 +17,7 @@
     "5a5115934f6f": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/embed-fake.md": {
+    "4c3878fb9e18": "write-the-bench-code-finish-bench-as-des",
     "709a981c9162": "build-the-embeddings-search-example-buil",
     "b3888c20d010": "build-the-embeddings-search-example-buil"
   },
@@ -58,6 +59,9 @@
     "36dd80c31a1d": "02. Prefixes exactly as in spec 02",
     "507a915a3743": "build-the-embeddings-search-example-buil",
     "e648cdece2d9": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/privacidad-bench-antes-de-embedder.md": {
+    "3832f973b16c": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/ranking-unico-identificador.md": {
     "a2f82f2bb6e0": "write-the-bench-code-finish-bench-as-des"
