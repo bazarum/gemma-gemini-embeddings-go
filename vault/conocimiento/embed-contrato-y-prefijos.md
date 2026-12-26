@@ -11,6 +11,10 @@ metadata:
 
 # internal/embed: contrato y prefijos
 
+Primera implementación del contrato `Embedder` de esta nota: el embedder falso
+determinista `Fake`, en
+[embed-falso-determinista.md](embed-falso-determinista.md).
+
 Investigación registrada según la tarea «Prefijos literalmente según spec 02».
 Fuente de verdad: [02-arquitectura.md](../../docs/specs/02-arquitectura.md), secciones «Contrato» y «Prefijos».
 
