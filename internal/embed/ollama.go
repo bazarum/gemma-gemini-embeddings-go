@@ -81,13 +81,16 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 	if len(out.Embeddings) != len(texts) {
 		return nil, fmt.Errorf("embed: got %d vectors for %d texts", len(out.Embeddings), len(texts))
 	}
+	// Each vector is checked against the text it belongs to, so the error
+	// names that text's ID (A4 of docs/specs/01-objetivo.md).
 	for i, vec := range out.Embeddings {
+		id := texts[i].ID
 		if len(vec) == 0 {
-			return nil, fmt.Errorf("embed: vector %d is empty", i)
+			return nil, fmt.Errorf("embed: text %q: vector is empty", id)
 		}
 		for j, v := range vec {
 			if math.IsNaN(float64(v)) {
-				return nil, fmt.Errorf("embed: vector %d has NaN at dimension %d", i, j)
+				return nil, fmt.Errorf("embed: text %q: vector has NaN at dimension %d", id, j)
 			}
 		}
 		allZero := true
@@ -97,7 +100,7 @@ func (o *Ollama) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 			}
 		}
 		if allZero {
-			return nil, fmt.Errorf("embed: vector %d is all zeros", i)
+			return nil, fmt.Errorf("embed: text %q: vector is all zeros", id)
 		}
 	}
 	return out.Embeddings, nil
