@@ -5,7 +5,7 @@
 // docs/specs/02-architecture.md:
 //
 //	search -model <gemma|gemini|fake> [-k N] "question"
-//	bench [-model <gemma|gemini|fake>]
+//	bench [-model <gemma|gemini|fake>] [-data DIR] [-out DIR]
 //
 // GEMINI_API_KEY is only read to call the API; its value never appears in
 // the output or the errors. Tests use the fake embedder and httptest only.
@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -40,9 +41,13 @@ const (
 )
 
 const (
-	corpusPath  = "testdata/corpus.jsonl"
-	queriesPath = "testdata/queries.jsonl"
-	resultsDir  = "results"
+	defaultDataDir  = "testdata"
+	defaultResults  = "results"
+	cacheDirName    = ".cache"
+	corpusFile      = "corpus.jsonl"
+	queriesFile     = "queries.jsonl"
+	resultsJSONFile = "results.json"
+	summaryFile     = "summary.md"
 )
 
 // geminiKeyEnv is the environment variable holding the Gemini credential.
@@ -137,7 +142,10 @@ func main() {
 func usage(w *os.File) {
 	fmt.Fprint(w, `usage:
   go run . search -model <gemma|gemini|fake> [-k N] "question"
-  go run . bench [-model <gemma|gemini|fake>]
+  go run . bench [-model <gemma|gemini|fake>] [-data DIR] [-out DIR]
+
+  -data DIR   folder with corpus.jsonl and queries.jsonl (testdata/ by default)
+  -out DIR    output folder (results/ by default; required with -data)
 
 models:
   gemma   EmbeddingGemma 2 through a local Ollama server
@@ -163,7 +171,7 @@ func runSearch(args []string) error {
 	}
 	question := strings.Join(fs.Args(), " ")
 
-	docs, err := loadCorpus()
+	docs, err := loadCorpus(defaultDataDir)
 	if err != nil {
 		return err
 	}
@@ -186,13 +194,18 @@ func runSearch(args []string) error {
 }
 
 // runBench implements the bench subcommand: it measures the searcher over
-// every frozen question and writes results/results.json and
-// results/summary.md (spec 03). The default embedder is the fake one, so
-// bench needs neither credentials nor Ollama; -model selects the real
-// models.
+// every question and writes <out>/results.json and <out>/summary.md
+// (spec 03). -data selects the collection folder (testdata/ by default)
+// and -out the output folder (results/ by default); -data without -out is
+// an error, so a private result never lands in the repo (spec 04). The
+// vector cache lives inside <out>/.cache. The default embedder is the
+// fake one, so bench needs neither credentials nor Ollama; -model selects
+// the real models.
 func runBench(args []string) error {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	model := fs.String("model", modelFake, "embedding model: gemma, gemini or fake")
+	dataDir := fs.String("data", "", "collection folder with corpus.jsonl and queries.jsonl ("+defaultDataDir+" by default)")
+	outDir := fs.String("out", "", "output folder ("+defaultResults+" by default)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -200,11 +213,25 @@ func runBench(args []string) error {
 		return fmt.Errorf("unknown model %q; use gemma, gemini or fake", *model)
 	}
 
-	docs, err := loadCorpus()
+	// -data changes the collection, so it requires an explicit -out:
+	// without one the run ends here and writes nothing (B2).
+	if *dataDir != "" && *outDir == "" {
+		return fmt.Errorf("-data requires -out: set -out to write the report outside the repository (for example: -out %s)", filepath.Join(*dataDir, "results"))
+	}
+	data := *dataDir
+	if data == "" {
+		data = defaultDataDir
+	}
+	out := *outDir
+	if out == "" {
+		out = defaultResults
+	}
+
+	docs, err := loadCorpus(data)
 	if err != nil {
 		return err
 	}
-	queries, err := loadQueries()
+	queries, err := loadQueries(data)
 	if err != nil {
 		return err
 	}
@@ -215,8 +242,9 @@ func runBench(args []string) error {
 
 	// The corpus is embedded as Documents and the queries as Questions;
 	// one Embed call over the whole batch, one vector per text in order.
+	// The vector cache lives inside <out>/.cache (spec 04).
 	texts := append(docsToTexts(docs), queryTexts(queries)...)
-	vectors, err := emb.Embed(context.Background(), texts)
+	vectors, err := eval.CachedEmbed(context.Background(), emb, texts, filepath.Join(out, cacheDirName))
 	if err != nil {
 		return fmt.Errorf("embedding batch: %w", explainError(emb, err))
 	}
@@ -253,23 +281,23 @@ func runBench(args []string) error {
 		res.PerGroup[q.Group] = g
 	}
 
-	if err := writeResults(res); err != nil {
+	if err := writeResults(res, out); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %s/results.json and %s/summary.md\n", resultsDir, resultsDir)
+	fmt.Printf("wrote %s/%s and %s/%s\n", out, resultsJSONFile, out, summaryFile)
 	return nil
 }
 
-func writeResults(res benchResult) error {
+func writeResults(res benchResult, outDir string) error {
 	data, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshalling results: %w", err)
 	}
-	if err := os.MkdirAll(resultsDir, 0o755); err != nil {
-		return fmt.Errorf("creating %s/: %w", resultsDir, err)
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return fmt.Errorf("creating %s/: %w", outDir, err)
 	}
-	if err := os.WriteFile(resultsDir+"/results.json", append(data, '\n'), 0o644); err != nil {
-		return fmt.Errorf("writing results.json: %w", err)
+	if err := os.WriteFile(filepath.Join(outDir, resultsJSONFile), append(data, '\n'), 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", resultsJSONFile, err)
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# Benchmark summary\n\n")
@@ -289,8 +317,8 @@ func writeResults(res benchResult) error {
 		c := res.PerGroup[g]
 		fmt.Fprintf(&sb, "| %s | %d | %d | %d |\n", g, c.HitsAt1, c.HitsAt5, c.Questions)
 	}
-	if err := os.WriteFile(resultsDir+"/summary.md", []byte(sb.String()), 0o644); err != nil {
-		return fmt.Errorf("writing summary.md: %w", err)
+	if err := os.WriteFile(filepath.Join(outDir, summaryFile), []byte(sb.String()), 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", summaryFile, err)
 	}
 	return nil
 }
@@ -390,10 +418,13 @@ func docsToTexts(docs []doc) []embed.Text {
 	return texts
 }
 
-func loadCorpus() ([]doc, error) {
-	f, err := os.Open(corpusPath)
+// loadCorpus reads corpus.jsonl from the collection folder ("" means
+// testdata/, the default collection).
+func loadCorpus(dataDir string) ([]doc, error) {
+	path := filepath.Join(dataDir, corpusFile)
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("opening %s: %w (run from the repository root)", corpusPath, err)
+		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
 	defer f.Close()
 	var docs []doc
@@ -401,20 +432,23 @@ func loadCorpus() ([]doc, error) {
 	for dec.More() {
 		var d doc
 		if err := dec.Decode(&d); err != nil {
-			return nil, fmt.Errorf("decoding %s: %w", corpusPath, err)
+			return nil, fmt.Errorf("decoding %s: %w", path, err)
 		}
 		docs = append(docs, d)
 	}
 	if len(docs) == 0 {
-		return nil, fmt.Errorf("%s is empty", corpusPath)
+		return nil, fmt.Errorf("%s is empty", path)
 	}
 	return docs, nil
 }
 
-func loadQueries() ([]query, error) {
-	f, err := os.Open(queriesPath)
+// loadQueries reads queries.jsonl from the collection folder ("" means
+// testdata/, the default collection).
+func loadQueries(dataDir string) ([]query, error) {
+	path := filepath.Join(dataDir, queriesFile)
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("opening %s: %w (run from the repository root)", queriesPath, err)
+		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
 	defer f.Close()
 	var queries []query
@@ -422,12 +456,12 @@ func loadQueries() ([]query, error) {
 	for dec.More() {
 		var q query
 		if err := dec.Decode(&q); err != nil {
-			return nil, fmt.Errorf("decoding %s: %w", queriesPath, err)
+			return nil, fmt.Errorf("decoding %s: %w", path, err)
 		}
 		queries = append(queries, q)
 	}
 	if len(queries) == 0 {
-		return nil, fmt.Errorf("%s is empty", queriesPath)
+		return nil, fmt.Errorf("%s is empty", path)
 	}
 	return queries, nil
 }

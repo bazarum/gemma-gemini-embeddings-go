@@ -360,7 +360,7 @@ func TestRankRankOfDoc(t *testing.T) {
 // TestQueryTexts checks that questions about code use their own prefix and
 // that no translation reaches the model.
 func TestQueryTexts(t *testing.T) {
-	data, err := os.ReadFile(queriesPath)
+	data, err := os.ReadFile(filepath.Join(defaultDataDir, queriesFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestQueryTexts(t *testing.T) {
 			translations = append(translations, row.Translation)
 		}
 	}
-	queries, err := loadQueries()
+	queries, err := loadQueries(defaultDataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
