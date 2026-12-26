@@ -11,4 +11,4 @@ The specs in `docs/specs/` are the source of truth. Areas link to them and never
 | [medicion/](medicion/index.md) | Collection, questions, metrics, cache and report. |
 | [conocimiento/](conocimiento/) | Reusable decisions and pitfalls learned while building |
 
-Goal, scope and acceptance criteria: [spec 01](../docs/specs/01-objetivo.md).
+Goal, scope and acceptance criteria: [spec 01](../docs/specs/01-scope.md).

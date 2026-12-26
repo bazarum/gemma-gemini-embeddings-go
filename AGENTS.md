@@ -8,19 +8,20 @@ A small terminal example in Go. It searches a collection by meaning with Embeddi
 
 ## Source of truth
 
-The specs in `docs/specs/` (in Spanish) define the behavior. Do not edit them.
+The specs in `docs/specs/` define the behavior. Do not edit them.
 
 | Area | Spec |
 |---|---|
-| Scope, tasks, acceptance criteria | [01](docs/specs/01-objetivo.md) |
-| Packages, contracts, model calls, dependencies | [02](docs/specs/02-arquitectura.md) |
-| Data, metrics, how to read the results | [03](docs/specs/03-medicion.md) |
+| Scope, tasks, acceptance criteria | [01](docs/specs/01-scope.md) |
+| Packages, contracts, model calls, dependencies | [02](docs/specs/02-architecture.md) |
+| Data, metrics, how to read the results | [03](docs/specs/03-measurement.md) |
+| Second phase: your own collection | [04](docs/specs/04-local-collection.md) |
 
 If two specs disagree, the higher number wins, except for scope, where 01 wins. If an API does not behave as a spec says, stop and report it.
 
 ## Working rules
 
-- Everything in the repo is in English, including commits. Exceptions: `docs/specs/` and the Spanish texts in `testdata/`.
+- Everything in the repo is in English, including commits. The only exceptions are the Spanish texts and questions in `testdata/`: searching in Spanish is part of what is measured.
 - Direct dependencies: the standard library and `google.golang.org/genai`. Nothing else.
 - Do not add anything that 01 lists as out of scope.
 - `testdata/corpus.jsonl` only contains text copied word for word from `testdata/sources/`. Never write, translate, correct or download text for it, and do not edit the sources.

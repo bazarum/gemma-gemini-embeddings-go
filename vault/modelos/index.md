@@ -7,7 +7,7 @@ description: EmbeddingGemma 2 through Ollama, Gemini Embedding 2 and the fake em
 
 EmbeddingGemma 2 through Ollama, Gemini Embedding 2 and the fake embedder.
 
-**Source of truth:** [02-arquitectura.md](../../docs/specs/02-arquitectura.md)
+**Source of truth:** [02-architecture.md](../../docs/specs/02-architecture.md)
 
 ## Focus
 

@@ -7,7 +7,7 @@ description: Packages, contracts, dependencies and the terminal program.
 
 Packages, contracts, dependencies and the terminal program.
 
-**Source of truth:** [02-arquitectura.md](../../docs/specs/02-arquitectura.md)
+**Source of truth:** [02-architecture.md](../../docs/specs/02-architecture.md)
 
 ## Focus
 

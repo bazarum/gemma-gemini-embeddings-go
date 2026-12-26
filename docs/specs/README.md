@@ -1,16 +1,17 @@
 ---
 type: spec
-title: Specs del repo gemma-gemini-embeddings-go
-description: Índice de las specs del buscador de ejemplo y de su medición.
+title: Specs for gemma-gemini-embeddings-go
+description: Index of the specs for the example search tool and its measurement.
 status: draft
 ---
 
 # Specs: `gemma-gemini-embeddings-go`
 
-| Fichero | Contenido |
+| File | Content |
 |---|---|
-| [01-objetivo.md](01-objetivo.md) | Alcance, tareas y criterios de aceptación |
-| [02-arquitectura.md](02-arquitectura.md) | Paquetes, contratos, llamadas a los modelos y dependencias |
-| [03-medicion.md](03-medicion.md) | Datos, métricas, experimento cruzado y cómo leer los resultados |
+| [01-scope.md](01-scope.md) | Scope, tasks and acceptance criteria |
+| [02-architecture.md](02-architecture.md) | Packages, contracts, model calls and dependencies |
+| [03-measurement.md](03-measurement.md) | Data, metrics, crossover experiment and how to read the results |
+| [04-local-collection.md](04-local-collection.md) | Second phase: measuring with your own collection |
 
-Si dos ficheros se contradicen, manda el de número más alto, salvo en alcance, donde manda el 01.
+If two files disagree, the higher number wins, except for scope, where 01 wins.

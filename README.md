@@ -22,7 +22,7 @@ Example code to learn from, not a library or a benchmark. It has no server, vect
 
 ## Specs
 
-The design is in [`docs/specs/`](docs/specs/README.md), in Spanish: scope, architecture and how the measurement works. The questions will be frozen in a commit before any model runs.
+The design is in [`docs/specs/`](docs/specs/README.md): scope, architecture and how the measurement works. The questions will be frozen in a commit before any model runs.
 
 ## License
 

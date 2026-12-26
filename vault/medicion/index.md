@@ -7,7 +7,7 @@ description: Collection, questions, metrics, cache and report.
 
 Collection, questions, metrics, cache and report.
 
-**Source of truth:** [03-medicion.md](../../docs/specs/03-medicion.md)
+**Source of truth:** [03-measurement.md](../../docs/specs/03-measurement.md)
 
 ## Focus
 
