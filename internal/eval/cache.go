@@ -2,7 +2,6 @@ package eval
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -28,20 +27,14 @@ func kindName(k embed.Kind) string {
 }
 
 // cachePath is the file holding the vector of one text, under cacheDir (a
-// ".cache" directory). The key is a SHA-256 of the model, the number of
+// ".cache" directory). The key is the SHA-256 of the model, the number of
 // dimensions requested and the exact text sent, prefix included (spec 05,
-// "Cache"): changing a character of a text, its title or its prefix misses,
-// changing nothing hits. The file name is the hex key, so no identifier,
-// title or text appears in the cache.
+// "Cache"), the same embed.CacheKey the embed package keys with: changing a
+// character of a text, its title or its prefix misses, changing nothing hits.
+// The file name is the hex key, so no identifier, title or text appears in
+// the cache.
 func cachePath(cacheDir string, modelName string, t embed.Text, dim int) string {
-	return filepath.Join(cacheDir, modelName, kindName(t.Kind), cacheKey(modelName, t, dim)+".vec")
-}
-
-// cacheKey returns the SHA-256 hex key of one text: model, dimension
-// requested and the exact prefixed text (prefix included).
-func cacheKey(modelName string, t embed.Text, dim int) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s", modelName, dim, embed.TextString(t))))
-	return fmt.Sprintf("%x", sum)
+	return filepath.Join(cacheDir, modelName, kindName(t.Kind), embed.CacheKey(modelName, t, dim)+".vec")
 }
 
 // encodeVec writes vectors in float32 little-endian, one value per 4 bytes.

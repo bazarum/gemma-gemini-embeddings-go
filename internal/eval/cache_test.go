@@ -169,9 +169,10 @@ func TestReportWriter(t *testing.T) {
 			"literal":    {Hits1: 20, Hits5: 28, MRRSum: 24.0, Total: 30},
 			"paraphrase": {Hits1: 10, Hits5: 17, MRRSum: 14.5, Total: 30},
 		},
-		Median: 120.0,
-		P95:    340.0,
-		Dim:    768,
+		Median:          120.0,
+		P95:             340.0,
+		LatencyMeasured: true,
+		Dim:             768,
 	}
 
 	path, err := WriteReport(dir, summary)

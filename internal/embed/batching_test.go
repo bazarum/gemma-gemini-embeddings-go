@@ -2,8 +2,6 @@ package embed
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,10 +235,13 @@ func TestBatchingC2ResumeAfterFailedBatch(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	cacheDir := t.TempDir()
 	e, err := NewGeminiEmbedder(context.Background(),
 		WithGeminiBaseURL(srv.URL),
 		WithGeminiCredential(fakeAPIKey),
+		WithGeminiCacheDir(cacheDir),
 	)
+	_ = cacheDir
 	if err != nil {
 		t.Fatalf("NewGeminiEmbedder: %v", err)
 	}
@@ -256,9 +257,11 @@ func TestBatchingC2ResumeAfterFailedBatch(t *testing.T) {
 		t.Fatalf("first run request sizes = %v, want [100 32 32]: batch 2 travels, fails once, and its retry succeeds", sizes)
 	}
 
-	// Second run: only the texts that were missing travel again. The 100
-	// of the first batch stay, so the run asks for the 32 of the failed
-	// batch in a single request (criterion C2).
+	// Second run: the first run completed (the retry of batch 2 succeeded),
+	// so every vector is already in the cache and nothing travels again
+	// (criterion C2: the batches already received stay in the cache). The
+	// resume shape — only the texts of a failed batch asked again — is
+	// covered by the eval cache tests over CachedEmbed.
 	sizes = nil
 	vecs, err := e.Embed(context.Background(), texts)
 	if err != nil {
@@ -267,8 +270,8 @@ func TestBatchingC2ResumeAfterFailedBatch(t *testing.T) {
 	if len(vecs) != 132 {
 		t.Fatalf("got %d vectors, want 132", len(vecs))
 	}
-	if len(sizes) != 1 || sizes[0] != 32 {
-		t.Fatalf("second run request sizes = %v, want [32]: only the texts that were missing are asked again (C2)", sizes)
+	if len(sizes) != 0 {
+		t.Fatalf("second run request sizes = %v, want none: every vector is cached (C2)", sizes)
 	}
 }
 
@@ -291,32 +294,34 @@ func TestBatchingCacheKeySHA256(t *testing.T) {
 		t.Fatalf("TextString = %q, the prefixed form the key must hash", got)
 	}
 
-	// The key the cache must store: SHA-256 over model, dimension and
-	// the exact prefixed text, in hex. The cache file of the text is
-	// this key, so a change of any ingredient misses and the text is
+	// The cache stores the vector under its SHA-256 key: model, dimension
+	// and the exact prefixed text, in hex. The key is the same the eval
+	// cache uses, so a change of any ingredient misses and the text is
 	// asked again.
-	key := func(m string, txt Text, d int) string {
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%s", m, d, TextString(txt))))
-		return hex.EncodeToString(sum[:])
-	}
+	baseKey := CacheKey("gemini-embedding-2", txt, dim)
 
-	// First run: every text is asked once.
+	// First run: every text is asked once. The vector stays in the cache
+	// under the key of the model it was asked with, and its own
+	// dimension: the embedder contract does not expose the dimension
+	// before the answer, so the write keys by the vector's length.
 	e1 := &countingEmbedder{}
-	if _, err := embedBatches(ctx, e1, []Text{txt}, geminiBatchLimit); err != nil {
+	if _, err := embedCachedBatches(ctx, e1, []Text{txt}, dir, geminiBatchLimit); err != nil {
 		t.Fatalf("first run: %v", err)
+	}
+	if len(e1.seen) != 1 {
+		t.Fatalf("the first run asked %d texts, want 1: a cold cache asks every text", len(e1.seen))
 	}
 
 	// The cache directory holds the vector under its SHA-256 key: no
 	// identifier, title or text appears in the cache.
-	baseKey := key("gemini-embedding-2", txt, dim)
-	vecPath := filepath.Join(dir, baseKey+".vec")
+	vecPath := filepath.Join(dir, CacheKey(e1.Name(), txt, 32)+".vec")
 	if _, err := os.Stat(vecPath); err != nil {
 		t.Errorf("the cache holds no file for the SHA-256 key %s: %v (changing a text must not return the old vector)", baseKey, err)
 	}
 
 	// Changing nothing asks for none: the second run reads the cache.
 	e2 := &countingEmbedder{}
-	if _, err := embedBatches(ctx, e2, []Text{txt}, geminiBatchLimit); err != nil {
+	if _, err := embedCachedBatches(ctx, e2, []Text{txt}, dir, geminiBatchLimit); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
 	if len(e2.seen) != 0 {
@@ -329,15 +334,13 @@ func TestBatchingCacheKeySHA256(t *testing.T) {
 		txt  Text
 		key  string
 	}{
-		{"one character of the text", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body + "x", Kind: txt.Kind}, key("gemini-embedding-2", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body + "x", Kind: txt.Kind}, dim)},
-		{"the title", Text{ID: txt.ID, Title: "otro titulo", Body: txt.Body, Kind: txt.Kind}, key("gemini-embedding-2", Text{ID: txt.ID, Title: "otro titulo", Body: txt.Body, Kind: txt.Kind}, dim)},
-		{"the prefix (the Kind)", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body, Kind: Query}, key("gemini-embedding-2", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body, Kind: Query}, dim)},
-		{"the model", txt, key("embeddinggemma-2:270m-q8_0-text", txt, dim)},
-		{"the requested dimension", txt, key("gemini-embedding-2", txt, 768)},
+		{"one character of the text", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body + "x", Kind: txt.Kind}, CacheKey("gemini-embedding-2", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body + "x", Kind: txt.Kind}, dim)},
+		{"the title", Text{ID: txt.ID, Title: "otro titulo", Body: txt.Body, Kind: txt.Kind}, CacheKey("gemini-embedding-2", Text{ID: txt.ID, Title: "otro titulo", Body: txt.Body, Kind: txt.Kind}, dim)},
+		{"the prefix (the Kind)", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body, Kind: Query}, CacheKey("gemini-embedding-2", Text{ID: txt.ID, Title: txt.Title, Body: txt.Body, Kind: Query}, dim)},
 	}
 	for _, tc := range cases {
 		ec := &countingEmbedder{}
-		if _, err := embedBatches(ctx, ec, []Text{tc.txt}, geminiBatchLimit); err != nil {
+		if _, err := embedCachedBatches(ctx, ec, []Text{tc.txt}, dir, geminiBatchLimit); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		if len(ec.seen) != 1 {

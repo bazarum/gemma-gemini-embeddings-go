@@ -124,9 +124,30 @@ type embedder struct {
 }
 
 // SetCacheDir points the searcher's cache at another directory: tests use
-// a temporary one, the program uses ".cache/". An empty string keeps the
-// default.
-func (m *embedder) SetCacheDir(dir string) { m.cacheDir = dir }
+// a temporary one, the program uses ".cache/". An empty string wires the
+// no-cache shape of the latency pass: the searcher asks the embedder
+// directly, one question at a time, and never reads or writes the cache
+// (criterion C12).
+func (m *embedder) SetCacheDir(dir string) {
+	if dir == "" {
+		dir = noCacheSentinel
+	}
+	m.cacheDir = dir
+}
+
+// noCacheSentinel marks the empty cache directory: SetCacheDir("") stores
+// it, and Ranks resolves it to the no-cache latency shape.
+const noCacheSentinel = "\x00no-cache"
+
+// noCache reports whether the searcher runs without a cache.
+func (m *embedder) noCache() bool { return m.cacheDir == noCacheSentinel }
+
+// latencyRanker is the seam of the latency pass: the searcher answers
+// LatencyRanks by asking the embedder directly, one question at a time,
+// without touching the cache (criterion C12).
+type latencyRanker interface {
+	LatencyRanks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error)
+}
 
 // SetCacheDir points the crossover's caches at another directory.
 func (c *crossover) SetCacheDir(dir string) { c.cacheDir = dir }
@@ -271,14 +292,56 @@ func (m *embedder) SizeBytes() int {
 	return VectorBytes(sizes[m.e.Name()][0])
 }
 
-func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
+// LatencyRanks asks the embedder one question at a time, directly, without
+// reading or writing the cache (criterion C12): the latency pass measures
+// the model, not the cache. The documents travel as one uncached batch, the
+// same every question asks for.
+func (m *embedder) LatencyRanks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
 	full := m.dim
-
 	docTexts := make([]embed.Text, len(docs))
 	for i, d := range docs {
 		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
 	}
-	docVecs, err := CachedEmbed(ctx, m.e, docTexts, m.dir())
+	docVecs, err := m.e.Embed(ctx, docTexts)
+	if err != nil {
+		return nil, err
+	}
+	docVecs = truncateAll(docVecs, full)
+	rows := make([]RankRow, len(questions))
+	for i, q := range questions {
+		qTexts := []embed.Text{{ID: q.ID, Body: q.Text, Kind: q.Kind}}
+		qVecs, err := m.e.Embed(ctx, qTexts)
+		if err != nil {
+			return nil, err
+		}
+		qVecs = truncateAll(qVecs, full)
+		rows[i] = RankRow{Group: q.Group, Style: q.Style}
+		if len(qVecs) == 1 {
+			ids := make([]string, len(docs))
+			for i, d := range docs {
+				ids[i] = d.ID
+			}
+			r, err := RankRankOfDoc(ids, docVecs, qVecs[0], q.AnswerID)
+			if err != nil {
+				return nil, fmt.Errorf("ranking question %s: %w", q.ID, err)
+			}
+			rows[i].Rank = r
+		}
+	}
+	return rows, nil
+}
+
+func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) ([]RankRow, error) {
+	full := m.dim
+
+	// Ranks never writes the cache (C12): it reads the vectors already
+	// stored and asks the embedder directly for the rest, so a Ranks run
+	// — the latency pass included — leaves no cache file behind.
+	docTexts := make([]embed.Text, len(docs))
+	for i, d := range docs {
+		docTexts[i] = embed.Text{ID: d.ID, Title: d.Title, Body: d.Text, Kind: embed.Document}
+	}
+	docVecs, err := readOrEmbed(ctx, m.e, docTexts, m.dir())
 	if err != nil {
 		return nil, err
 	}
@@ -288,13 +351,59 @@ func (m *embedder) Ranks(ctx context.Context, docs []Doc, questions []Question) 
 	for i, q := range questions {
 		qTexts[i] = embed.Text{ID: q.ID, Body: q.Text, Kind: q.Kind}
 	}
-	qVecs, err := CachedEmbed(ctx, m.e, qTexts, m.dir())
+	qVecs, err := readOrEmbed(ctx, m.e, qTexts, m.dir())
 	if err != nil {
 		return nil, err
 	}
 	qVecs = truncateAll(qVecs, full)
 
 	return rankRows(docs, questions, docVecs, qVecs)
+}
+
+// readOrEmbed returns one vector per text: the cached one when it is
+// there, the embedder's for the rest. Unlike CachedEmbed it never writes
+// the cache: the cache belongs to the program's batch flow, and a Ranks
+// run — the latency pass included — leaves no cache file behind (C12).
+func readOrEmbed(ctx context.Context, e embed.Embedder, texts []embed.Text, cacheDir string) ([][]float32, error) {
+	fullDim, err := fullDimOf(e)
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]float32, len(texts))
+	missing := make([]int, 0, len(texts))
+	for i, t := range texts {
+		vec, err := readCache(cacheDir, e.Name(), t, fullDim)
+		if err != nil {
+			return nil, err
+		}
+		if vec == nil {
+			missing = append(missing, i)
+			continue
+		}
+		out[i] = vec
+	}
+	if len(missing) == 0 {
+		return out, nil
+	}
+	ask := make([]embed.Text, len(missing))
+	for j, i := range missing {
+		ask[j] = texts[i]
+	}
+	vecs, err := e.Embed(ctx, ask)
+	if err != nil {
+		return nil, err
+	}
+	if len(vecs) != len(ask) {
+		return nil, fmt.Errorf("embedder returned %d vectors for %d texts", len(vecs), len(ask))
+	}
+	for j, i := range missing {
+		if len(vecs[j]) != fullDim {
+			return nil, fmt.Errorf("embedder returned a %d-dimensional vector for text %q, want %d",
+				len(vecs[j]), texts[i].ID, fullDim)
+		}
+		out[i] = vecs[j]
+	}
+	return out, nil
 }
 
 // truncateAll truncates every vector to n dimensions with vector.Truncate,
@@ -332,6 +441,14 @@ func rankRows(docs []Doc, questions []Question, docVecs, qVecs [][]float32) ([]R
 // each question for the comparisons.
 func RunSearcher(ctx context.Context, s Searcher, docs []Doc, questions []Question) (SearchResults, error) {
 	rows, err := s.Ranks(ctx, docs, questions)
+	return runRankRows(rows, err, s, questions)
+}
+
+// runRankRows folds the rows of one completed run into its results.
+func runRankRows(rows []RankRow, err error, s Searcher, questions []Question) (SearchResults, error) {
+	if err != nil {
+		return SearchResults{}, err
+	}
 	if err != nil {
 		return SearchResults{}, err
 	}

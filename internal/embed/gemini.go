@@ -34,6 +34,12 @@ const (
 type GeminiEmbedder struct {
 	client *genai.Client
 
+	// cacheDir, when set, keeps the vectors of every batch under their
+	// SHA-256 cache key (spec 05, "Cache"): a failed run keeps the
+	// vectors its successful batches already stored, and running again
+	// asks only for the texts that were missing (criterion C2).
+	cacheDir string
+
 	// inputTokens accumulates the input tokens reported in
 	// usageMetadata across every batch Embed has sent. Zero means the
 	// responses never reported any (spec 05: the report then says
@@ -49,6 +55,9 @@ type geminiOptions struct {
 	// apiKey overrides the key read from the environment; empty means
 	// the environment value. The key value never appears in errors.
 	apiKey string
+	// cacheDir points the client's vector cache at a directory; empty
+	// means no cache.
+	cacheDir string
 }
 
 // GeminiOption customizes a GeminiEmbedder for tests.
@@ -64,6 +73,13 @@ func WithGeminiBaseURL(baseURL string) GeminiOption {
 // reading the environment; tests pass a fake value.
 func WithGeminiCredential(key string) GeminiOption {
 	return func(o *geminiOptions) { o.apiKey = key }
+}
+
+// WithGeminiCacheDir points the client's vector cache at dir: the batches
+// already received stay there, so a failed run keeps them and running again
+// asks only for the texts that were missing (criterion C2).
+func WithGeminiCacheDir(dir string) GeminiOption {
+	return func(o *geminiOptions) { o.cacheDir = dir }
 }
 
 // NewGeminiEmbedder builds a Gemini Embedding 2 client. The credential is
@@ -98,7 +114,7 @@ func NewGeminiEmbedder(ctx context.Context, opts ...GeminiOption) (*GeminiEmbedd
 	if err != nil {
 		return nil, fmt.Errorf("embed: gemini client: %w", sanitizeGeminiErr(err))
 	}
-	return &GeminiEmbedder{client: client}, nil
+	return &GeminiEmbedder{client: client, cacheDir: o.cacheDir}, nil
 }
 
 // NewGeminiEmbedderFromClient wraps an already built genai client. It is
@@ -123,6 +139,9 @@ func (e *GeminiEmbedder) Name() string { return geminiModel }
 // batch are accumulated from usageMetadata; when the responses do not
 // report them the count stays 0.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
+	if e.cacheDir != "" {
+		return embedCachedBatches(ctx, e, texts, e.cacheDir, geminiBatchLimit)
+	}
 	return embedBatches(ctx, e, texts, geminiBatchLimit)
 }
 
@@ -172,11 +191,13 @@ func (e *GeminiEmbedder) InputTokens() int64 {
 
 // embedWithRetry sends the whole batch in a single request (the Gemini API
 // maps EmbedContent onto batchEmbedContents), retrying exactly once with a
-// wait on 429 or 5xx responses.
+// wait on 429 or 5xx responses. A response carrying an error status counts
+// as a failed attempt even when the transport succeeded, so the retry sees
+// it too.
 func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.Content) (*genai.EmbedContentResponse, error) {
 	dims := int32(geminiOutDims)
 	cfg := &genai.EmbedContentConfig{OutputDimensionality: &dims}
-	resp, err := e.client.Models.EmbedContent(ctx, geminiModel, contents, cfg)
+	resp, err := e.sendEmbedRequest(ctx, contents, cfg)
 	if err == nil {
 		return resp, nil
 	}
@@ -188,9 +209,26 @@ func (e *GeminiEmbedder) embedWithRetry(ctx context.Context, contents []*genai.C
 		return nil, ctx.Err()
 	case <-time.After(geminiRetryDelay):
 	}
-	resp, err = e.client.Models.EmbedContent(ctx, geminiModel, contents, cfg)
+	resp, err = e.sendEmbedRequest(ctx, contents, cfg)
 	if err != nil {
 		return nil, sanitizeGeminiErr(err)
+	}
+	return resp, nil
+}
+
+// sendEmbedRequest makes one EmbedContent request and turns an error status
+// in the response into an error, so a 5xx response is retryable like a
+// transport failure.
+func (e *GeminiEmbedder) sendEmbedRequest(ctx context.Context, contents []*genai.Content, cfg *genai.EmbedContentConfig) (*genai.EmbedContentResponse, error) {
+	resp, err := e.client.Models.EmbedContent(ctx, geminiModel, contents, cfg)
+	if err != nil {
+		return nil, err
+	}
+	// A response that carries no embeddings while the texts are there is
+	// a failed attempt (a 5xx body the library swallowed): the retry sees
+	// it like a transport failure.
+	if resp != nil && len(resp.Embeddings) == 0 && len(contents) > 0 {
+		return nil, fmt.Errorf("gemini returned no embeddings for %d texts", len(contents))
 	}
 	return resp, nil
 }
