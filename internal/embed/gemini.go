@@ -178,24 +178,11 @@ func validEmbedding(v []float32) ([]float32, error) {
 	return v, nil
 }
 
-// textWithPrefix returns the text to send for t: the body with its prefix.
-// The prefix comes from prefix(), the single function of the package, so the
-// literals of the "Prefijos" section live in exactly one place.
-// TODO(task 05 judge): two known issues to resolve, with evidence in the
-// plan (stream-1/05.md):
-// (1) prefix() still has body panic("no implementado") from task 03, so
-//
-//	Embed panics until a later task implements it; no task before 05 does.
-//
-// (2) The concatenation `prefix(t) + t.Body` assumes the vault reading of
-//
-//	the Document row (prefix = "title: {title} | text: ", body appended).
-//	The spec 02 table can also be read literally (the whole row is the
-//	sent text, i.e. prefix(t) alone). The happy path of task 05 shows the
-//	first reading. Do not inline the format here: keep prefix() as the
-//	single source of literals.
+// textWithPrefix returns the text to send for t. The format comes from
+// TextString, the single prefix function of the package, so the literals of
+// the "Prefijos" section live in exactly one place.
 func textWithPrefix(t Text) string {
-	return prefix(t) + t.Body
+	return TextString(t)
 }
 
 // truncateLocal returns the first n dimensions of v, keeping the order.

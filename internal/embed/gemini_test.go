@@ -18,13 +18,9 @@ import (
 // no Ollama and no real credentials. The client is injected with
 // WithGeminiBaseURL + WithGeminiCredential (a fake key value).
 //
-// prefix() in embedder.go still has panic("no implementado"), so the
-// end-to-end path of Embed (which builds the texts through prefix()) is
-// not exercised here. The tests drive the client through the same seams
-// Embed uses — embedWithRetry, validEmbedding, truncateLocal, the count
-// check — with literal texts, and check the request shape and the
-// response handling. The full happy path through Embed() belongs to the
-// task that implements prefix(); see .ralph/tmp/inbox-05-prefix-panic.md.
+// The tests drive the client through the same seams Embed uses —
+// embedWithRetry, validEmbedding, truncateLocal, the count check — with
+// literal texts, and check the request shape and the response handling.
 
 const fakeAPIKey = "fake-key-not-a-credential"
 
@@ -43,8 +39,7 @@ func newGeminiTestEmbedder(t *testing.T, srv *httptest.Server) *GeminiEmbedder {
 	return e
 }
 
-// testTexts returns n placeholder texts; the bodies are literals because
-// prefix() is not implemented yet (see the note at the top of the file).
+// testTexts returns n placeholder texts with literal bodies.
 func testTexts(n int) []Text {
 	texts := make([]Text, n)
 	for i := range texts {
@@ -53,8 +48,8 @@ func testTexts(n int) []Text {
 	return texts
 }
 
-// contentsFrom builds one Content per text, the way Embed does (without
-// the prefix, which panics until a later task implements it).
+// contentsFrom builds one Content per text, with the body as the sent
+// text.
 func contentsFrom(texts []Text) []*genai.Content {
 	contents := make([]*genai.Content, len(texts))
 	for i, txt := range texts {
