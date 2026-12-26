@@ -1,0 +1,10 @@
+.env
+.env.*
+*.key
+*credentials*.json
+.DS_Store
+/bin/
+/.cache/
+/plan/
+/.ralph/
+/vault/.meta/
