@@ -1,14 +1,11 @@
 {
-  "conocimiento/ollama-client.md": {
-    "9dff920357ea": "build-the-embeddings-search-example-buil"
+  "conocimiento/decision-minimal-signatures.md": {
+    "3a3e2282b325": "build-the-embeddings-search-example-buil",
+    "a5132e367e8b": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/decision-recheck-numbers-before-fixing.md": {
     "1fb563aa3712": "build-the-embeddings-search-example-buil",
     "f69aec95f088": "build-the-embeddings-search-example-buil"
-  },
-  "conocimiento/decision-minimal-signatures.md": {
-    "3a3e2282b325": "build-the-embeddings-search-example-buil",
-    "a5132e367e8b": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/embed-contract-and-prefixes.md": {
     "5a5115934f6f": "build-the-embeddings-search-example-buil"
@@ -27,14 +24,22 @@
   "conocimiento/method-generator-for-literal-copies.md": {
     "270d3dedbca1": "build-the-embeddings-search-example-buil"
   },
-  "conocimiento/pitfall-ollama-nonstandard-json.md": {
-    "336e364a6861": "build-the-embeddings-search-example-buil",
-    "9c6251c6df81": "build-the-embeddings-search-example-buil"
+  "conocimiento/ollama-client.md": {
+    "8493071a64ea": "write-the-bench-code-finish-bench-as-des",
+    "9dff920357ea": "build-the-embeddings-search-example-buil"
+  },
+  "conocimiento/pitfall-juez-estado-esperado.md": {
+    "3f5dcc627749": "write-the-bench-code-finish-bench-as-des"
   },
   "conocimiento/pitfall-merge-breaks-build.md": {
     "e2e8114cdebe": "build-the-embeddings-search-example-buil"
   },
+  "conocimiento/pitfall-ollama-nonstandard-json.md": {
+    "336e364a6861": "build-the-embeddings-search-example-buil",
+    "9c6251c6df81": "build-the-embeddings-search-example-buil"
+  },
   "conocimiento/pitfalls-genai-embedding-v1-85.md": {
+    "806c227f154b": "write-the-bench-code-finish-bench-as-des",
     "e3299b94b1fa": "build-the-embeddings-search-example-buil"
   },
   "conocimiento/pitfalls-literals-single-source.md": {

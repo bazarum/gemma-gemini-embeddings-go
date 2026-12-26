@@ -27,12 +27,21 @@ const (
 	geminiRequestedDims = 3072
 	// geminiOutDims is the dimensionality returned by Embed.
 	geminiOutDims = 768
+	// geminiBatchLimit is the maximum number of texts per request: the
+	// API rejects more (spec 05, "Requests").
+	geminiBatchLimit = 100
 )
 
 // GeminiEmbedder embeds texts with Gemini Embedding 2 through the
 // google.golang.org/genai client. It satisfies Embedder.
 type GeminiEmbedder struct {
 	client *genai.Client
+
+	// inputTokens accumulates the input tokens reported in
+	// usageMetadata across every batch Embed has sent. Zero means the
+	// responses never reported any (spec 05: the report then says
+	// "tokens not reported"; the count is never estimated).
+	inputTokens int64
 }
 
 // geminiOptions lets a caller point the client at a fake server instead of
@@ -105,34 +114,73 @@ func NewGeminiEmbedderFromClient(client *genai.Client) *GeminiEmbedder {
 func (e *GeminiEmbedder) Name() string { return geminiModel }
 
 // Embed returns one vector of geminiOutDims dimensions per text, in the
-// same order. Each text is sent as the single Part of its own Content, with
-// the prefix from the "Prefixes" section: the task goes in the prefix, never
-// as a task-type field of the request. 429 and 5xx responses get a single
-// retry with a wait; if it fails again the error is returned.
+// same order. The texts travel in batches of at most geminiBatchLimit, each
+// batch in its own request; the vectors of a batch keep the order of its
+// texts. Each text is sent as the single Part of its own Content, with the
+// prefix from the "Prefixes" section: the task goes in the prefix, never as
+// a task-type field of the request. A failed batch raises an error naming
+// the batch and the IDs of its texts, never their content. 429 and 5xx
+// responses get a single retry with a wait; if it fails again the error is
+// returned. The input tokens of every batch are accumulated from
+// usageMetadata; when the responses do not report them the count stays 0.
 func (e *GeminiEmbedder) Embed(ctx context.Context, texts []Text) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
+	batches := chunks(texts, geminiBatchLimit)
+	vectors := make([][]float32, 0, len(texts))
+	for i, batch := range batches {
+		vs, err := e.embedBatch(ctx, i+1, batch)
+		if err != nil {
+			return nil, err
+		}
+		vectors = append(vectors, vs...)
+	}
+	return vectors, nil
+}
+
+// embedBatch sends one batch of at most geminiBatchLimit texts in a single
+// request and validates its vectors. A failure is reported with the 1-based
+// batch number and the IDs of its texts.
+func (e *GeminiEmbedder) embedBatch(ctx context.Context, batch int, texts []Text) ([][]float32, error) {
 	contents := make([]*genai.Content, len(texts))
 	for i, t := range texts {
 		contents[i] = genai.NewContentFromText(textWithPrefix(t), genai.RoleUser)
 	}
 	resp, err := e.embedWithRetry(ctx, contents)
 	if err != nil {
-		return nil, err
+		return nil, batchErr(batch, texts, sanitizeGeminiErr(err))
 	}
 	if resp == nil || len(resp.Embeddings) != len(texts) {
-		return nil, fmt.Errorf("embed: gemini returned %d vectors for %d texts", len(resp.Embeddings), len(texts))
+		return nil, batchErr(batch, texts, fmt.Errorf("gemini returned %d vectors for %d texts", vectorsOf(resp), len(texts)))
+	}
+	if resp.UsageMetadata != nil {
+		e.inputTokens += int64(resp.UsageMetadata.PromptTokenCount)
 	}
 	vectors := make([][]float32, len(texts))
 	for i, emb := range resp.Embeddings {
 		v, err := validEmbedding(emb.Values)
 		if err != nil {
-			return nil, fmt.Errorf("embed: gemini vector %d (%s): %w", i, texts[i].ID, err)
+			return nil, batchErr(batch, texts, fmt.Errorf("gemini vector %d (%s): %w", i, texts[i].ID, err))
 		}
 		vectors[i] = truncateLocal(v)
 	}
 	return vectors, nil
+}
+
+// vectorsOf counts the embeddings of a response, tolerating a nil response.
+func vectorsOf(resp *genai.EmbedContentResponse) int {
+	if resp == nil {
+		return 0
+	}
+	return len(resp.Embeddings)
+}
+
+// InputTokens returns the input tokens reported in usageMetadata by every
+// batch sent through Embed, accumulated across batches. It is 0 when the
+// responses never reported any; callers must not treat 0 as an estimate.
+func (e *GeminiEmbedder) InputTokens() int64 {
+	return e.inputTokens
 }
 
 // embedWithRetry sends the whole batch in a single request (the Gemini API
