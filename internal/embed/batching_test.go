@@ -76,11 +76,11 @@ func (c *countingEmbedder) Embed(_ context.Context, texts []Text) ([][]float32, 
 	return out, nil
 }
 
-// TestOllamaBatchesAtMost32 covers the Ollama limit of the "Requests"
+// TestBatchingOllamaAtMost32 covers the Ollama limit of the "Requests"
 // section: at most 32 texts per request, with options.num_ctx at 8192 and
 // truncate false; 132 texts travel in five requests of 32, 32, 32, 32 and 4.
 // The vectors keep the order of the texts.
-func TestOllamaBatchesAtMost32(t *testing.T) {
+func TestBatchingOllamaAtMost32(t *testing.T) {
 	texts := make([]Text, 132)
 	for i := range texts {
 		texts[i] = Text{ID: fmt.Sprintf("d-%03d", i+1), Body: fmt.Sprintf("body %d", i), Kind: Document}
@@ -150,7 +150,7 @@ func TestOllamaBatchesAtMost32(t *testing.T) {
 	}
 }
 
-// TestEmbedBatchesC2ResumeAfterFailedBatch covers criterion C2 through
+// TestBatchingC2ResumeAfterFailedBatch covers criterion C2 through
 // embedBatches over an embedder that keeps every vector it was asked for,
 // so the test sees the requests of both runs from outside: when the second
 // batch of a 132-text run fails, the batches already received stay, and
@@ -159,7 +159,7 @@ func TestOllamaBatchesAtMost32(t *testing.T) {
 //
 // It is red today: embedBatches re-embeds every text on every run, so the
 // second run asks for all 132 texts again.
-func TestEmbedBatchesC2ResumeAfterFailedBatch(t *testing.T) {
+func TestBatchingC2ResumeAfterFailedBatch(t *testing.T) {
 	texts := make([]Text, 132)
 	for i := range texts {
 		texts[i] = Text{ID: fmt.Sprintf("d-%03d", i+1), Body: fmt.Sprintf("body %d", i), Kind: Document}
@@ -272,7 +272,7 @@ func TestEmbedBatchesC2ResumeAfterFailedBatch(t *testing.T) {
 	}
 }
 
-// TestCacheKeySHA256 covers the cache key of spec 05 ("Cache"): the key is
+// TestBatchingCacheKeySHA256 covers the cache key of spec 05 ("Cache"): the key is
 // the SHA-256 of the model, the number of dimensions requested and the
 // exact text sent, prefix included. Changing one character of a text, its
 // title or its prefix asks for its vector again; changing nothing asks for
@@ -280,7 +280,7 @@ func TestEmbedBatchesC2ResumeAfterFailedBatch(t *testing.T) {
 //
 // It is red today: the cache does not exist yet, so nothing keeps the
 // vector of an earlier run and every run asks for every text again.
-func TestCacheKeySHA256(t *testing.T) {
+func TestBatchingCacheKeySHA256(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	txt := Text{ID: "doc-1", Title: "el titulo", Body: "el cuerpo exacto", Kind: Document}
@@ -349,12 +349,12 @@ func TestCacheKeySHA256(t *testing.T) {
 	}
 }
 
-// TestLatencyPathAsksEveryText covers criterion C12 at the embedder level:
+// TestBatchingLatencyPathAsksEveryText covers criterion C12 at the embedder level:
 // the latency pass does not read or write the cache, so every run asks the
 // embedder for every text, even the texts it already embedded in an earlier
 // run. The caching side is pinned in the eval package over the real cache;
 // here only the no-cache behavior the latency pass must keep is pinned.
-func TestLatencyPathAsksEveryText(t *testing.T) {
+func TestBatchingLatencyPathAsksEveryText(t *testing.T) {
 	ctx := context.Background()
 	texts := []Text{{ID: "q1", Body: "the question", Kind: Query}}
 
@@ -376,10 +376,10 @@ func TestLatencyPathAsksEveryText(t *testing.T) {
 	}
 }
 
-// TestEmbedBatchesFailureStopsAndNames covers the failure shape of the
+// TestBatchingFailureStopsAndNames covers the failure shape of the
 // helper: the error names the failed batch and the IDs of its texts, never
 // their content.
-func TestEmbedBatchesFailureStopsAndNames(t *testing.T) {
+func TestBatchingFailureStopsAndNames(t *testing.T) {
 	texts := make([]Text, 3)
 	for i := range texts {
 		texts[i] = Text{ID: fmt.Sprintf("t%d", i), Body: "secret body", Kind: Document}
@@ -414,11 +414,11 @@ func (f *failAfterNEmbedder) Embed(_ context.Context, texts []Text) ([][]float32
 	return out, nil
 }
 
-// TestRepoResultsDirStaysEmpty is the guard of the "no test writes in
+// TestBatchingRepoResultsDirStaysEmpty is the guard of the "no test writes in
 // results/" rule: results/ holds the real measurements of the author, so no
 // test may leave anything there. If any test wrote into it, this check fails
 // with the names it found.
-func TestRepoResultsDirStaysEmpty(t *testing.T) {
+func TestBatchingRepoResultsDirStaysEmpty(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join("..", "..", "results"))
 	if err != nil {
 		if os.IsNotExist(err) {

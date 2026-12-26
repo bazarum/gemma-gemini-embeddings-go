@@ -159,11 +159,11 @@ func TestHandExampleC7(t *testing.T) {
 	}
 }
 
-// TestSearcherSizesAndNames checks the reported names and sizes of the
+// TestBenchSearcherSizesAndNames checks the reported names and sizes of the
 // searches of spec 05: every size of a model names as "<model>-<dim>" and
 // reports the full vector's float32 byte size (VectorBytes), BM25 reports 0
 // and a crossover reports the size at 768.
-func TestSearcherSizesAndNames(t *testing.T) {
+func TestBenchSearcherSizesAndNames(t *testing.T) {
 	cases := []struct {
 		s        Searcher
 		name     string
@@ -198,11 +198,11 @@ func mustEmbedding(t *testing.T, e embed.Embedder, dim int) Searcher {
 	return s
 }
 
-// TestAllSearchesTwelveAndSingleModel covers criteria C5 and C6: with the
+// TestBenchAllSearchesTwelveAndSingleModel covers criteria C5 and C6: with the
 // two fake models of 768 and 3,072 dimensions AllSearches lists the 12
 // searches of spec 05, in order; with a single model there are no
 // crossovers, and bench -models <one model> needs no other credential.
-func TestAllSearchesTwelveAndSingleModel(t *testing.T) {
+func TestBenchAllSearchesTwelveAndSingleModel(t *testing.T) {
 	all := AllSearches(fakeGemma, fakeGemini)
 	want := []string{
 		"bm25",
@@ -238,11 +238,11 @@ func TestAllSearchesTwelveAndSingleModel(t *testing.T) {
 	}
 }
 
-// TestCrossoverUsesOwnDocsAndOtherQuestions checks that a cross indexes the
+// TestBenchCrossoverUsesOwnDocsAndOtherQuestions checks that a cross indexes the
 // documents with one model and asks the questions with the other: with the
 // documents cached under gemma and a question cached under gemini, the
 // cross runs both halves from its own models and its ranks are stable.
-func TestCrossoverUsesOwnDocsAndOtherQuestions(t *testing.T) {
+func TestBenchCrossoverUsesOwnDocsAndOtherQuestions(t *testing.T) {
 	ctx := context.Background()
 	cacheDir := t.TempDir()
 	s := NewCrossover(fakeGemma, fakeGemini)
@@ -296,9 +296,9 @@ func countCacheFiles(t *testing.T, cacheDir, model, kind string) int {
 	return len(entries)
 }
 
-// TestCompareListsQuestionsOnlyOneHits covers the top 5 comparison: the
+// TestBenchCompareListsQuestionsOnlyOneHits covers the top 5 comparison: the
 // questions only one searcher hits in the top 5, in both directions.
-func TestCompareListsQuestionsOnlyOneHits(t *testing.T) {
+func TestBenchCompareListsQuestionsOnlyOneHits(t *testing.T) {
 	first := SearchResults{Name: "a", RankOfID: map[string]int{"q1": 3, "q2": 9}}
 	second := SearchResults{Name: "b", RankOfID: map[string]int{"q1": 2, "q2": 4}}
 	c := Compare(first, second)
@@ -310,9 +310,9 @@ func TestCompareListsQuestionsOnlyOneHits(t *testing.T) {
 	}
 }
 
-// TestRunSearcherBM25HandRanks checks the BM25 reference searcher against
+// TestBenchRunSearcherBM25HandRanks checks the BM25 reference searcher against
 // ranks computed by hand with bm25.Search over the same collection.
-func TestRunSearcherBM25HandRanks(t *testing.T) {
+func TestBenchRunSearcherBM25HandRanks(t *testing.T) {
 	docs, questions := handDocs(), handQuestions()
 	res, err := RunSearcher(context.Background(), NewBM25(), docs, questions)
 	if err != nil {
@@ -337,10 +337,10 @@ func TestRunSearcherBM25HandRanks(t *testing.T) {
 	}
 }
 
-// TestEmbeddingTruncatesFromSingleFullVector covers C4 at the searcher
+// TestBenchEmbeddingTruncatesFromSingleFullVector covers C4 at the searcher
 // level: every smaller size is vector.Truncate of the single cached full
 // vector and comes out with norm 1.
-func TestEmbeddingTruncatesFromSingleFullVector(t *testing.T) {
+func TestBenchEmbeddingTruncatesFromSingleFullVector(t *testing.T) {
 	ctx := context.Background()
 	cacheDir := t.TempDir()
 	docs := handDocs()[:2]
@@ -376,10 +376,10 @@ func TestEmbeddingTruncatesFromSingleFullVector(t *testing.T) {
 	}
 }
 
-// TestCacheKeyC3 covers criterion C3: changing one character of a text, its
+// TestBenchCacheKeyC3 covers criterion C3: changing one character of a text, its
 // title or its prefix asks for its vector again; changing nothing asks for
 // none. The countingEmbedder counts the asks per pass.
-func TestCacheKeyC3(t *testing.T) {
+func TestBenchCacheKeyC3(t *testing.T) {
 	ctx := context.Background()
 	cacheDir := t.TempDir()
 	orig := embed.Text{ID: "t1", Title: "the title", Body: "the body", Kind: embed.Document}
@@ -429,10 +429,10 @@ func TestCacheKeyC3(t *testing.T) {
 	}
 }
 
-// TestCacheCorruptOrWrongSizeCountsAsMissing covers spec 05, "Cache": a
+// TestBenchCacheCorruptOrWrongSizeCountsAsMissing covers spec 05, "Cache": a
 // corrupt file, or one with the wrong size, counts as missing, so the text
 // is asked to the embedder again.
-func TestCacheCorruptOrWrongSizeCountsAsMissing(t *testing.T) {
+func TestBenchCacheCorruptOrWrongSizeCountsAsMissing(t *testing.T) {
 	ctx := context.Background()
 	texts := []embed.Text{{ID: "t1", Body: "the body", Kind: embed.Document}}
 
@@ -467,9 +467,9 @@ func TestCacheCorruptOrWrongSizeCountsAsMissing(t *testing.T) {
 	}
 }
 
-// TestCacheOnlyFullVectorStored checks that the cache holds exactly one file
+// TestBenchCacheOnlyFullVectorStored checks that the cache holds exactly one file
 // per text with the full vector: smaller sizes are computed from it.
-func TestCacheOnlyFullVectorStored(t *testing.T) {
+func TestBenchCacheOnlyFullVectorStored(t *testing.T) {
 	ctx := context.Background()
 	cacheDir := t.TempDir()
 	texts := []embed.Text{{ID: "t1", Body: "the body", Kind: embed.Document}}
@@ -494,11 +494,11 @@ func TestCacheOnlyFullVectorStored(t *testing.T) {
 	}
 }
 
-// TestCacheHitAfterSecondBatchFailure covers C2 at the cache level: the
+// TestBenchCacheHitAfterSecondBatchFailure covers C2 at the cache level: the
 // batches already received stay in the cache, so running again asks only
 // for the texts that were missing. The first run embeds 132 texts and fails
 // the second call; the second run asks only the 32 texts still missing.
-func TestCacheHitAfterSecondBatchFailure(t *testing.T) {
+func TestBenchCacheHitAfterSecondBatchFailure(t *testing.T) {
 	ctx := context.Background()
 	cacheDir := t.TempDir()
 	f := &flakyEmbedder{failOnCall: 3} // vectors of the fake's own dimension (32); the third call fails
@@ -597,11 +597,11 @@ func (f *failingEmbedder) Embed(_ context.Context, texts []embed.Text) ([][]floa
 	return out, nil
 }
 
-// TestGeminiFullDimensionsC4 covers criterion C4 at the searcher level:
+// TestBenchGeminiFullDimensionsC4 covers criterion C4 at the searcher level:
 // the Gemini searcher is built at 3,072 dimensions — the full vector the
 // API returns, never cut — and every smaller size of the same model is
 // vector.Truncate of that single full vector, re-normalized to norm 1.
-func TestGeminiFullDimensionsC4(t *testing.T) {
+func TestBenchGeminiFullDimensionsC4(t *testing.T) {
 	s, err := NewEmbedding(fakeGemini, 3072)
 	if err != nil {
 		t.Fatalf("NewEmbedding(gemini, 3072): %v", err)
@@ -641,11 +641,11 @@ func TestGeminiFullDimensionsC4(t *testing.T) {
 	}
 }
 
-// TestIdenticalVectorsDoNotShareRankC8 covers criterion C8: two documents
+// TestBenchIdenticalVectorsDoNotShareRankC8 covers criterion C8: two documents
 // with identical vectors do not share a rank. The rank comes from the
 // collection order through RankRankOfDoc, so the answer keeps its own rank
 // and the other document takes another one.
-func TestIdenticalVectorsDoNotShareRankC8(t *testing.T) {
+func TestBenchIdenticalVectorsDoNotShareRankC8(t *testing.T) {
 	ids := []string{"d1", "d2", "d3"}
 	same := fakeUnitVector("the same text", 768)
 	docVecs := [][]float32{same, same, fakeUnitVector("other", 768)}
@@ -671,13 +671,13 @@ func TestIdenticalVectorsDoNotShareRankC8(t *testing.T) {
 	}
 }
 
-// TestFakeWithoutOutIsErrorC9 covers criterion C9: the fake model cannot
+// TestBenchFakeWithoutOutIsErrorC9 covers criterion C9: the fake model cannot
 // be combined with other models and needs -out, and its report starts with
 // "Fake model: these figures measure nothing"; results/ only holds real
 // measurements. Without -out the run is an error and writes nothing; with
 // -out it writes results.json and summary.md under the given folder and
 // nowhere else.
-func TestFakeWithoutOutIsErrorC9(t *testing.T) {
+func TestBenchFakeWithoutOutIsErrorC9(t *testing.T) {
 	// Without -out there is no folder to write to: writing the report is
 	// an error and nothing appears in the repo's results/, which only
 	// holds real measurements.
@@ -728,10 +728,10 @@ func readFileOrDie(t *testing.T, path string) []byte {
 	return data
 }
 
-// TestFailedRunKeepsEarlierResultsC10 covers criterion C10: if a model
+// TestBenchFailedRunKeepsEarlierResultsC10 covers criterion C10: if a model
 // fails halfway, earlier results stay as they were. A searcher that fails
 // mid-run writes no report and changes nothing that was written before.
-func TestFailedRunKeepsEarlierResultsC10(t *testing.T) {
+func TestBenchFailedRunKeepsEarlierResultsC10(t *testing.T) {
 	dir := t.TempDir()
 
 	// The first searcher completes and its report is written.
@@ -768,10 +768,10 @@ func TestFailedRunKeepsEarlierResultsC10(t *testing.T) {
 	}
 }
 
-// TestNoTokensNoCostC11 covers criterion C11: when the response does not
+// TestBenchNoTokensNoCostC11 covers criterion C11: when the response does not
 // report tokens, the report says "tokens not reported" and shows no cost.
 // The token count is never estimated.
-func TestNoTokensNoCostC11(t *testing.T) {
+func TestBenchNoTokensNoCostC11(t *testing.T) {
 	dir := t.TempDir()
 
 	// No tokens reported: the report shows no cost and says the tokens
@@ -806,11 +806,11 @@ func TestNoTokensNoCostC11(t *testing.T) {
 	}
 }
 
-// TestLatencyPassNoCacheC12 covers criterion C12: the latency pass does
+// TestBenchLatencyPassNoCacheC12 covers criterion C12: the latency pass does
 // not read or write the cache, and the warm-up question does not count.
 // The sample is every question one at a time, never the warm-up, and the
 // pass asks the embedder directly instead of going through CachedEmbed.
-func TestLatencyPassNoCacheC12(t *testing.T) {
+func TestBenchLatencyPassNoCacheC12(t *testing.T) {
 	ctx := context.Background()
 	questions := handQuestions()
 
@@ -879,7 +879,7 @@ func countAllCacheFiles(t *testing.T, dir string) int {
 	return n
 }
 
-// TestReportShapeC4toC12 pins the report contract of spec 05 ("Metrics and
+// TestBenchReportShapeC4toC12 pins the report contract of spec 05 ("Metrics and
 // report"): results.json carries run, searches, comparisons, crossover and
 // latency and, per question, its identifier and its rank in each search;
 // summary.md says the same in tables; neither holds the text of any
@@ -888,7 +888,7 @@ func countAllCacheFiles(t *testing.T, dir string) int {
 // and the comparisons come from CompareSearchers, the crossover verdict
 // from CrossoverWorks. Every part the report does not produce yet fails in
 // red.
-func TestReportShapeC4toC12(t *testing.T) {
+func TestBenchReportShapeC4toC12(t *testing.T) {
 	dir := t.TempDir()
 
 	// Run two searchers and collect their results.
