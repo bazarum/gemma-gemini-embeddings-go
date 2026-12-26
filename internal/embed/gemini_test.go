@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,15 +19,8 @@ import (
 
 // All tests in this file run against a fake server (httptest): no network,
 // no Ollama and no real credentials. The client is injected with
-// WithGeminiBaseURL + WithGeminiCredential (a fake key value).
-//
-// prefix() in embedder.go still has panic("no implementado"), so the
-// end-to-end path of Embed (which builds the texts through prefix()) is
-// not exercised here. The tests drive the client through the same seams
-// Embed uses — embedWithRetry, validEmbedding, truncateLocal, the count
-// check — with literal texts, and check the request shape and the
-// response handling. The full happy path through Embed() belongs to the
-// task that implements prefix(); see .ralph/tmp/inbox-05-prefix-panic.md.
+// WithGeminiBaseURL + WithGeminiCredential (a fake key value); the one test
+// that reads the environment uses t.Setenv with a fake value.
 
 const fakeAPIKey = "fake-key-not-a-credential"
 
@@ -45,22 +39,21 @@ func newGeminiTestEmbedder(t *testing.T, srv *httptest.Server) *GeminiEmbedder {
 	return e
 }
 
-// testTexts returns n placeholder texts; the bodies are literals because
-// prefix() is not implemented yet (see the note at the top of the file).
+// testTexts returns n texts with IDs and bodies; Embed sends each one as
+// the single Part of its own Content, with the prefix of its Kind.
 func testTexts(n int) []Text {
 	texts := make([]Text, n)
 	for i := range texts {
-		texts[i] = Text{ID: fmt.Sprintf("t%d", i), Body: fmt.Sprintf("placeholder text %d", i)}
+		texts[i] = Text{ID: fmt.Sprintf("t%d", i), Body: fmt.Sprintf("placeholder text %d", i), Kind: Query}
 	}
 	return texts
 }
 
-// contentsFrom builds one Content per text, the way Embed does (without
-// the prefix, which panics until a later task implements it).
+// contentsFrom builds one Content per text, the way Embed does.
 func contentsFrom(texts []Text) []*genai.Content {
 	contents := make([]*genai.Content, len(texts))
 	for i, txt := range texts {
-		contents[i] = genai.NewContentFromText(txt.Body, genai.RoleUser)
+		contents[i] = genai.NewContentFromText(textWithPrefix(txt), genai.RoleUser)
 	}
 	return contents
 }
@@ -95,27 +88,23 @@ func fmtFloats(v []float32) string {
 	return strings.Join(parts, ",")
 }
 
-// applyResponseToEmbed mirrors the response handling of Embed: one vector
-// per Content in order, each vector checked and truncated locally with
-// vector.Truncate (re-normalized, A2).
-func applyResponseToEmbed(resp *genai.EmbedContentResponse, texts []Text) ([][]float32, error) {
-	if resp == nil || len(resp.Embeddings) != len(texts) {
-		return nil, fmt.Errorf("embed: gemini returned %d vectors for %d texts", len(resp.Embeddings), len(texts))
+// embedAndApply calls Embed (the public contract) and fails the test on
+// an unexpected error, so the end-to-end path — one prefixed Content per
+// text, retry, validation with the ID, local truncation — is exercised.
+func embedAndApply(t *testing.T, e *GeminiEmbedder, texts []Text) [][]float32 {
+	t.Helper()
+	vectors, err := e.Embed(context.Background(), texts)
+	if err != nil {
+		t.Fatalf("Embed: %v", err)
 	}
-	vectors := make([][]float32, len(texts))
-	for i, emb := range resp.Embeddings {
-		v, err := validEmbedding(emb.Values)
-		if err != nil {
-			return nil, fmt.Errorf("embed: gemini vector %d: %w", i, err)
-		}
-		vectors[i] = truncateLocal(v)
-	}
-	return vectors, nil
+	return vectors
 }
 
 // TestEmbedTruncatesTo768 checks that a 3.072-position vector is truncated
-// locally to the first 768 positions and re-normalized (A2), and that the
-// fake server was asked for exactly 3.072 dimensions in every request entry.
+// locally to the first 768 positions in order and re-normalized (A2): the
+// result must equal vector.Truncate(full, 768) and be unit-length, so the
+// test fails if the re-normalization step is removed. The fake server was
+// asked for exactly 3.072 dimensions in every request entry.
 func TestEmbedTruncatesTo768(t *testing.T) {
 	const requests = 3
 	full := validVector(3072)
@@ -141,33 +130,34 @@ func TestEmbedTruncatesTo768(t *testing.T) {
 
 	e := newGeminiTestEmbedder(t, srv)
 	texts := testTexts(requests)
-	resp, err := e.embedWithRetry(context.Background(), contentsFrom(texts))
-	if err != nil {
-		t.Fatalf("embedWithRetry: %v", err)
-	}
-	vectors, err := applyResponseToEmbed(resp, texts)
-	if err != nil {
-		t.Fatalf("applyResponseToEmbed: %v", err)
-	}
+	vectors := embedAndApply(t, e, texts)
 	if len(vectors) != requests {
 		t.Fatalf("got %d vectors, want %d", len(vectors), requests)
 	}
+	want := vector.Truncate(full, 768)
 	for i, got := range vectors {
 		if len(got) != 768 {
 			t.Fatalf("vector %d: len = %d, want 768", i, len(got))
 		}
-		want := vector.Truncate(full, 768)
 		for j := 0; j < 768; j++ {
 			if got[j] != want[j] {
 				t.Fatalf("vector %d: position %d = %g, want %g (truncated + re-normalized, in order)", i, j, got[j], want[j])
 			}
 		}
+		if n := vector.Normalize(got); n != nil {
+			var sum float64
+			for _, x := range n {
+				sum += float64(x) * float64(x)
+			}
+			if d := math.Abs(sum - 1); d > 1e-6 {
+				t.Fatalf("vector %d: not re-normalized after truncation (sum of squares = %g)", i, sum)
+			}
+		}
 	}
 }
 
-// TestEmbedRejectsBadVectors checks that an empty, an all-zero or a NaN
-// vector is an error (spec 02 «Contrato» and the "Gemini Embedding 2"
-// section).
+// TestEmbedRejectsBadVectors checks that an empty or an all-zero vector
+// is an error and that the error carries the ID of the text (A4).
 func TestEmbedRejectsBadVectors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -175,10 +165,6 @@ func TestEmbedRejectsBadVectors(t *testing.T) {
 	}{
 		{"empty vector", `[]`},
 		{"vector of zeros", `[0,0,0,0]`},
-		// JSON has no NaN literal; the server sends the raw token, which
-		// is what a degraded fp16 server produces. The genai library
-		// rejects it while decoding, so Embed errors before validation.
-		{"vector with NaN", `[0.5,1.5,NaN,3.5]`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -189,15 +175,38 @@ func TestEmbedRejectsBadVectors(t *testing.T) {
 			defer srv.Close()
 
 			e := newGeminiTestEmbedder(t, srv)
-			texts := testTexts(1)
-			resp, err := e.embedWithRetry(context.Background(), contentsFrom(texts))
-			if err != nil {
-				// The library itself rejected the response (NaN case).
-				return
-			}
-			_, err = applyResponseToEmbed(resp, texts)
+			texts := []Text{{ID: "doc-42", Body: "a document", Kind: Document}}
+			_, err := e.Embed(context.Background(), texts)
 			if err == nil {
-				t.Fatalf("validEmbedding accepted %s", tc.raw)
+				t.Fatalf("Embed accepted %s", tc.raw)
+			}
+			if !strings.Contains(err.Error(), "doc-42") {
+				t.Errorf("error %q does not carry the text ID", err.Error())
+			}
+		})
+	}
+}
+
+// TestEmbedVectorValidationRejectsWithoutNetwork checks A4 at the
+// validation seam itself: an empty, an all-zero or a NaN vector is an
+// error. NaN can only be exercised here: JSON has no NaN literal (a
+// degraded fp16 server sends the raw token), and the genai library
+// rejects it while decoding the response, before validEmbedding runs, so
+// through Embed the failure is a decode error rather than one carrying
+// the ID.
+func TestEmbedVectorValidationRejectsWithoutNetwork(t *testing.T) {
+	cases := []struct {
+		name string
+		v    []float32
+	}{
+		{"empty vector", []float32{}},
+		{"vector of zeros", []float32{0, 0, 0, 0}},
+		{"vector with NaN", []float32{0.5, 1.5, float32(math.NaN()), 3.5}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := validEmbedding(tc.v); err == nil {
+				t.Fatalf("validEmbedding accepted %s", tc.name)
 			}
 		})
 	}
@@ -214,11 +223,7 @@ func TestEmbedVectorCountMismatch(t *testing.T) {
 
 	e := newGeminiTestEmbedder(t, srv)
 	texts := testTexts(3)
-	resp, err := e.embedWithRetry(context.Background(), contentsFrom(texts))
-	if err != nil {
-		t.Fatalf("embedWithRetry: %v", err)
-	}
-	if _, err = applyResponseToEmbed(resp, texts); err == nil {
+	if _, err := e.Embed(context.Background(), texts); err == nil {
 		t.Fatal("2 vectors for 3 texts was not an error")
 	}
 }
@@ -241,24 +246,22 @@ func TestEmbedRetriesAfter429(t *testing.T) {
 
 	e := newGeminiTestEmbedder(t, srv)
 	texts := testTexts(3)
-	resp, err := e.embedWithRetry(context.Background(), contentsFrom(texts))
-	if err != nil {
-		t.Fatalf("Embed after retry on 429: %v", err)
-	}
+	vectors := embedAndApply(t, e, texts)
 	if count != 2 {
 		t.Fatalf("fake server got %d requests, want 2 (1 + 1 retry)", count)
-	}
-	vectors, err := applyResponseToEmbed(resp, texts)
-	if err != nil {
-		t.Fatalf("applyResponseToEmbed: %v", err)
 	}
 	if len(vectors) != 3 {
 		t.Fatalf("got %d vectors, want 3", len(vectors))
 	}
+	for i, v := range vectors {
+		if len(v) != 768 {
+			t.Fatalf("vector %d: len = %d, want 768", i, len(v))
+		}
+	}
 }
 
 // TestEmbedRetriesAfter500 checks that a 500 followed by 200 ends well
-// after the wait.
+// after the wait, with at most 2 requests.
 func TestEmbedRetriesAfter500(t *testing.T) {
 	var count int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -274,15 +277,12 @@ func TestEmbedRetriesAfter500(t *testing.T) {
 
 	e := newGeminiTestEmbedder(t, srv)
 	texts := testTexts(3)
-	resp, err := e.embedWithRetry(context.Background(), contentsFrom(texts))
-	if err != nil {
-		t.Fatalf("Embed after retry on 500: %v", err)
-	}
+	vectors := embedAndApply(t, e, texts)
 	if count != 2 {
 		t.Fatalf("fake server got %d requests, want 2 (1 + 1 retry)", count)
 	}
-	if len(resp.Embeddings) != 3 {
-		t.Fatalf("got %d embeddings, want 3", len(resp.Embeddings))
+	if len(vectors) != 3 {
+		t.Fatalf("got %d vectors, want 3", len(vectors))
 	}
 }
 
@@ -299,7 +299,7 @@ func TestEmbedPersistent500Fails(t *testing.T) {
 	defer srv.Close()
 
 	e := newGeminiTestEmbedder(t, srv)
-	_, err := e.embedWithRetry(context.Background(), nil)
+	_, err := e.Embed(context.Background(), testTexts(1))
 	if err == nil {
 		t.Fatal("sustained 500 ended without error")
 	}
@@ -323,7 +323,7 @@ func TestEmbed400NotRetried(t *testing.T) {
 	defer srv.Close()
 
 	e := newGeminiTestEmbedder(t, srv)
-	_, err := e.embedWithRetry(context.Background(), nil)
+	_, err := e.Embed(context.Background(), testTexts(1))
 	if err == nil {
 		t.Fatal("400 ended without error")
 	}
@@ -337,8 +337,9 @@ func TestEmbed400NotRetried(t *testing.T) {
 
 // TestEmbedRequestBody checks the shape of the request the fake server
 // receives: one batch request with one entry per Content, a single Part
-// per Content in order, the model gemini-embedding-2 in the path, and no
-// task-type field anywhere in the body (the task goes in the prefix).
+// per Content in order carrying the prefixed text, the model
+// gemini-embedding-2 in the path, and no task-type field anywhere in the
+// body (the task goes in the prefix, never as a request field).
 func TestEmbedRequestBody(t *testing.T) {
 	const requests = 3
 	texts := testTexts(requests)
@@ -355,13 +356,7 @@ func TestEmbedRequestBody(t *testing.T) {
 	defer srv.Close()
 
 	e := newGeminiTestEmbedder(t, srv)
-	resp, err := e.embedWithRetry(context.Background(), contentsFrom(texts))
-	if err != nil {
-		t.Fatalf("embedWithRetry: %v", err)
-	}
-	if len(resp.Embeddings) != requests {
-		t.Fatalf("got %d embeddings, want %d (N texts, N vectors)", len(resp.Embeddings), requests)
-	}
+	embedAndApply(t, e, texts)
 
 	if !strings.HasSuffix(gotPath, "/models/gemini-embedding-2:batchEmbedContents") {
 		t.Errorf("path = %q, want the batchEmbedContents of gemini-embedding-2", gotPath)
@@ -370,8 +365,13 @@ func TestEmbedRequestBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-marshalling body: %v", err)
 	}
-	if bytes.Contains(raw, []byte("task")) && (bytes.Contains(raw, []byte("_type")) || bytes.Contains(raw, []byte("Type"))) {
-		t.Errorf("request body carries a task-type field: %s", raw)
+	// No field whose name carries a task type: the only occurrence of
+	// "task" is inside the prefix text ("task: search result | ..."),
+	// never as a request field.
+	for _, key := range []string{"task_type", "taskType", "tasktype"} {
+		if bytes.Contains(raw, []byte(key)) {
+			t.Errorf("request body fixes %q: %s", key, raw)
+		}
 	}
 	reqs, ok := gotBody["requests"].([]any)
 	if !ok || len(reqs) != len(texts) {
@@ -381,6 +381,9 @@ func TestEmbedRequestBody(t *testing.T) {
 		m, ok := entry.(map[string]any)
 		if !ok {
 			t.Fatalf("request %d = %v, want an object", i, entry)
+		}
+		if _, fixed := m["taskType"]; fixed {
+			t.Errorf("request %d fixes a taskType field", i)
 		}
 		content, ok := m["content"].(map[string]any)
 		if !ok {
@@ -394,8 +397,54 @@ func TestEmbedRequestBody(t *testing.T) {
 		if !ok {
 			t.Fatalf("request %d part = %v, want an object", i, parts[0])
 		}
-		if text, _ := part["text"].(string); text != texts[i].Body {
-			t.Errorf("request %d text = %q, want %q (order)", i, text, texts[i].Body)
+		want := textWithPrefix(texts[i])
+		if text, _ := part["text"].(string); text != want {
+			t.Errorf("request %d text = %q, want %q (prefixed, in order)", i, text, want)
 		}
+	}
+}
+
+// TestEmbedEnvKeyNotInErrors fixes a fake credential in the
+// GEMINI_API_KEY environment (t.Setenv, no option override), builds the
+// client the way production does, drives it into a 500 and checks that
+// the fake key value appears in neither the error nor the library's own
+// failure. The real key never touches this test.
+func TestEmbedEnvKeyNotInErrors(t *testing.T) {
+	const fakeEnvKey = "fake-env-key-never-real"
+	t.Setenv("GEMINI_API_KEY", fakeEnvKey)
+
+	var count int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count++
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, `{"error":{"code":500,"message":"sustained failure","status":"INTERNAL"}}`)
+	}))
+	defer srv.Close()
+
+	// No WithGeminiCredential: the client must read the environment.
+	e, err := NewGeminiEmbedder(context.Background(), WithGeminiBaseURL(srv.URL))
+	if err != nil {
+		t.Fatalf("NewGeminiEmbedder: %v", err)
+	}
+	_, err = e.Embed(context.Background(), testTexts(1))
+	if err == nil {
+		t.Fatal("sustained 500 ended without error")
+	}
+	if strings.Contains(err.Error(), fakeEnvKey) {
+		t.Fatal("Embed error contains the GEMINI_API_KEY value")
+	}
+	if count != 2 {
+		t.Fatalf("fake server got %d requests, want exactly 2 (max 2 per text)", count)
+	}
+
+	// The constructor error path too: a missing key names the variable,
+	// never a value.
+	t.Setenv("GEMINI_API_KEY", "")
+	_, err = NewGeminiEmbedder(context.Background())
+	if err == nil {
+		t.Fatal("missing key ended without error")
+	}
+	if strings.Contains(err.Error(), fakeEnvKey) || !strings.Contains(err.Error(), "GEMINI_API_KEY") {
+		t.Errorf("missing-key error = %q, want the variable name and no value", err.Error())
 	}
 }
